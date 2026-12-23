@@ -120,7 +120,7 @@ class BRAutopilotApp : Application() {
         localModelManager = LocalModelManager(filesDir)
         localVisionEngine = LocalVisionEngine(this)
         localExperienceStore = LocalExperienceStore(this)
-        localScreenVision = LocalScreenVision()
+        localScreenVision = LocalScreenVision(filesDir)
         deviceLoadMonitor = DeviceLoadMonitor(this)
         localAgent = LocalAutonomousAgent(
             capture = frameBuffer,
