@@ -10,7 +10,7 @@
 ## Переменные окружения (`.env.example`)
 - `OPENAI_API_KEY` — ваш ключ OpenAI API
 - `APP_BACKEND_TOKEN` — случайный длинный Bearer-токен для авторизации Android-приложения
-- `RELAY_TOKEN` — (опционально) отдельный токен для WSS relay `/ws/device`
+- `RELAY_TOKEN` — Bearer-токен, который использует Android при подключении к WSS `/ws/device`\n- `RELAY_API_TOKEN` — отдельный Bearer-токен для доверенного управляющего клиента (`/api/relay/status` и `/api/relay/command`)
 - `DEFAULT_MODEL` — например `gpt-4.1-mini`
 - `PORT` — порт HTTP-сервера (по умолчанию `8080`)
 
