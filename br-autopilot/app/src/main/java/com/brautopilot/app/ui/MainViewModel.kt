@@ -176,7 +176,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             app.localAgent.status.collect { status ->
-                _uiState.value = _uiState.value.copy(localAgentStatus = status)
+                _uiState.value = _uiState.value.copy(
+                    localAgentStatus = status,
+                    autonomousRunning = status.running,
+                    autonomousGoal = status.goal,
+                    autonomousStep = status.step
+                )
             }
         }
         viewModelScope.launch {
