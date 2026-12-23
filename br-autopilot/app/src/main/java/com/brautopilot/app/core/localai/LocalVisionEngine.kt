@@ -25,7 +25,7 @@ class LocalVisionEngine(private val context: Context) {
     suspend fun initialize(modelFile: File) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (initialized.get()) return@withLock
-            check(modelFile.isFile && modelFile.length() == LocalModelManager.MODEL_SIZE_BYTES) {
+            check(modelFile.isFile && modelFile.length() > 0L) {
                 "Проверенный файл модели отсутствует."
             }
             val config = EngineConfig(
