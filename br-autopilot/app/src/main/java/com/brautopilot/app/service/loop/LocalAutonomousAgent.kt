@@ -3,6 +3,7 @@ package com.brautopilot.app.service.loop
 import com.brautopilot.app.core.localai.DeviceLoadMonitor
 import com.brautopilot.app.core.localai.LocalDecisionEngine
 import com.brautopilot.app.core.localai.LocalExperienceStore
+import com.brautopilot.app.core.localai.LocalOcrEngine
 import com.brautopilot.app.core.localai.LocalVisionEngine
 import com.brautopilot.app.core.model.CommandStatus
 import com.brautopilot.app.service.accessibility.GestureExecutor
@@ -43,6 +44,7 @@ class LocalAutonomousAgent(
     private val vision: LocalVisionEngine,
     private val decisionEngine: LocalDecisionEngine,
     private val memory: LocalExperienceStore,
+    private val ocr: LocalOcrEngine,
     private val loadMonitor: DeviceLoadMonitor
 ) {
     private val active = AtomicBoolean(false)
@@ -108,6 +110,7 @@ class LocalAutonomousAgent(
                         goal = cleanGoal,
                         previousFeedback = previousFeedback,
                         recentExperience = memory.recent(cleanGoal),
+                        ocrText = ocr.recognize(frame.jpegBytes),
                         step = step + 1
                     )
                     val inferenceStarted = System.nanoTime()
