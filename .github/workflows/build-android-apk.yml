@@ -24,16 +24,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK 35
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+      - name: Ensure Android SDK 35 is installed
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::Android SDK directory not found at $SDK_ROOT"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > br-autopilot/local.properties
 
-      - name: Expose Android build-tools in PATH
-        run: echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SDKMGR" ] || [ ! -x "$SDKMGR" ]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT or PATH"
+            exit 1
+          fi
+
+          yes | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -44,14 +60,18 @@ jobs:
         working-directory: br-autopilot
         run: |
           gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
-          test -f app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../BR-Autopilot-debug.apk
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
+          cp "$APK_PATH" ../BR-Autopilot-debug.apk
+          ls -lh ../BR-Autopilot-debug.apk
+          sha256sum ../BR-Autopilot-debug.apk
 
       - name: Publish direct APK release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: BR Autopilot APK (build #${{ github.run_number }})
           body: |
             Автоматическая сборка debug APK приложения BR Autopilot (Android 10–15, TECNO Spark 40 Pro).
@@ -62,5 +82,9 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           APK_URL="https://github.com/${{ github.repository }}/releases/download/build-${{ github.run_number }}/BR-Autopilot-debug.apk"
+          APK_SIZE="$(stat -c%s BR-Autopilot-debug.apk)"
+          APK_SHA="$(sha256sum BR-Autopilot-debug.apk | awk '{print $1}')"
           echo "### BR Autopilot APK готов" >> "$GITHUB_STEP_SUMMARY"
-          echo "Прямая ссылка на скачивание .apk: [$APK_URL]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Прямая ссылка на \`.apk\`: [$APK_URL]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Размер: ${APK_SIZE} байт" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA-256: \`${APK_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
