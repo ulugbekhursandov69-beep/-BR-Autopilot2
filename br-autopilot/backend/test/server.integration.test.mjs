@@ -202,3 +202,15 @@ test("relay never trusts remote confirmedByUser=true", async () => {
   const response = await responsePromise;
   assert.equal(response.status, 200);
 });
+
+test("relay rejects unknown risk levels", async () => {
+  const response = await fetch(`${baseUrl}/api/relay/command`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer br-autopilot-relay-api-test-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ type: "back", riskLevel: "trusted" })
+  });
+  assert.equal(response.status, 400);
+});
