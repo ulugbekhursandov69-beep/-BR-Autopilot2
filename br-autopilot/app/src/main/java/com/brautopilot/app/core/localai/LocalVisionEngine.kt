@@ -60,7 +60,7 @@ class LocalVisionEngine(private val context: Context) {
                             Content.Text(prompt)
                         )
                     )
-                    response.text
+                    response.toString()
                 }
             } finally {
                 image.delete()
