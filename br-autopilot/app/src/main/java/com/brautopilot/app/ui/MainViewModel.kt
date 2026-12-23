@@ -18,6 +18,8 @@ import com.brautopilot.app.core.diagnostics.DiagnosticItem
 import com.brautopilot.app.core.diagnostics.DiagnosticsEvaluator
 import com.brautopilot.app.core.diagnostics.DiagnosticsInput
 import com.brautopilot.app.core.diagnostics.GestureTestRecord
+import com.brautopilot.app.core.localai.LocalModelProfile
+import com.brautopilot.app.core.localai.ModelDownloadStatus
 import com.brautopilot.app.core.model.ActionLogEntry
 import com.brautopilot.app.core.model.AgentCommand
 import com.brautopilot.app.core.model.BridgeConnectionState
@@ -31,6 +33,7 @@ import com.brautopilot.app.core.rules.VerifiedAnchor
 import com.brautopilot.app.core.settings.AppSettings
 import com.brautopilot.app.service.accessibility.AutopilotAccessibilityService
 import com.brautopilot.app.service.capture.MediaProjectionCaptureService
+import com.brautopilot.app.service.loop.LocalAgentStatus
 import com.brautopilot.app.util.DeviceCompatInfo
 import com.brautopilot.app.util.DeviceCompatibility
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +88,10 @@ data class AutopilotUiState(
     val diagnosticsRunning: Boolean = false,
     val gestureLab: GestureLabState = GestureLabState(),
     val deviceCompat: DeviceCompatInfo? = null,
-    val uiMessage: String? = null
+    val uiMessage: String? = null,
+    val localModelStatus: ModelDownloadStatus = ModelDownloadStatus(),
+    val localModelReady: Boolean = false,
+    val localAgentStatus: LocalAgentStatus = LocalAgentStatus()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -155,11 +161,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             app.loopController.metrics.collect { m ->
+                val local = app.localAgent.status.value
                 _uiState.value = _uiState.value.copy(
-                    autonomousRunning = m.autonomousRunning,
-                    autonomousGoal = m.autonomousGoal,
-                    autonomousStep = m.autonomousStep,
+                    autonomousRunning = local.running || m.autonomousRunning,
+                    autonomousGoal = if (local.running) local.goal else m.autonomousGoal,
+                    autonomousStep = if (local.running) local.step else m.autonomousStep,
                     status = app.loopController.buildStatusSnapshot()
+                )
+            }
+        }
+        viewModelScope.launch {
+            app.localModelManager.status.collect { status ->
+                _uiState.value = _uiState.value.copy(localModelStatus = status)
+            }
+        }
+        viewModelScope.launch {
+            app.localAgent.status.collect { status ->
+                _uiState.value = _uiState.value.copy(
+                    localAgentStatus = status,
+                    autonomousRunning = status.running,
+                    autonomousGoal = status.goal,
+                    autonomousStep = status.step
                 )
             }
         }
@@ -185,7 +207,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            app.latestLocalOcr.collect { rebuildDiagnostics() }
+            app.localScreenVision.latest.collect { rebuildDiagnostics() }
         }
         viewModelScope.launch {
             app.frameBuffer.lastError.collect { err ->
@@ -255,30 +277,104 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.logger.info("MediaProjection", message)
     }
 
-    fun startAutonomousMode(goal: String) {
-        val cfg = app.settingsRepository.current()
-        val token = app.settingsRepository.getBackendToken()
-        val result = app.loopController.startAutonomousLoop(
-            scope = app.appScope,
-            goal = goal,
-            settings = cfg,
-            backendToken = token,
-            aiClient = app.backendAiClient,
-            budgetTracker = app.budgetTracker,
-            ruleRepository = app.ruleRepository
-        )
-        if (result.isSuccess) {
-            setMessage("Автономный режим запущен.")
-            _uiState.value = _uiState.value.copy(lastError = null)
-        } else {
-            val err = result.exceptionOrNull()?.message ?: "Не удалось запустить автономный режим."
-            _uiState.value = _uiState.value.copy(lastError = err, uiMessage = err)
+    fun selectLocalModel(profile: LocalModelProfile) {
+        viewModelScope.launch {
+            app.localAgent.stop("Переключение модели")
+            if (app.localVisionEngine.isReady()) {
+                runCatching { app.localVisionEngine.close() }
+            }
+            val selected = app.localModelManager.selectProfile(profile)
+            if (selected.isSuccess) {
+                _uiState.value = _uiState.value.copy(localModelReady = false)
+                setMessage("Выбрана модель: ${profile.title}. Нажми «Скачать и запустить».")
+            } else {
+                setMessage(selected.exceptionOrNull()?.message ?: "Не удалось выбрать модель.")
+            }
         }
     }
 
+    fun downloadAndInitializeLocalModel() {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(lastError = null)
+            try {
+                var profile = app.localModelManager.currentProfile()
+                var beforeDownload = app.deviceLoadMonitor.snapshot()
+                val qwenMinimumRamBytes = 4_500L * 1024L * 1024L
+                if (profile == LocalModelProfile.QWEN2_VL_2B &&
+                    (beforeDownload.availableRamBytes < qwenMinimumRamBytes || beforeDownload.lowMemory)
+                ) {
+                    app.localModelManager.selectProfile(LocalModelProfile.SMOLVLM2_500M).getOrThrow()
+                    profile = LocalModelProfile.SMOLVLM2_500M
+                    beforeDownload = app.deviceLoadMonitor.snapshot()
+                    setMessage("Свободной RAM недостаточно для Qwen 2B. Автоматически выбрана компактная SmolVLM2-500M.")
+                }
+                val minimumRamBytes = when (profile) {
+                    LocalModelProfile.QWEN2_VL_2B -> qwenMinimumRamBytes
+                    LocalModelProfile.SMOLVLM2_500M -> 1_500L * 1024L * 1024L
+                }
+                if (beforeDownload.availableRamBytes < minimumRamBytes || beforeDownload.lowMemory) {
+                    throw IllegalStateException(
+                        "Недостаточно свободной RAM для ${profile.title}: доступно ${beforeDownload.availableRamBytes / 1_048_576} МБ, требуется ориентировочно ${minimumRamBytes / 1_048_576} МБ."
+                    )
+                }
+                setMessage("Подготовка ${profile.title}. Первый запуск скачает ${profile.sizeBytes / 1_048_576} МБ.")
+                var modelFile = app.localModelManager.ensureModel()
+                var beforeInference = app.deviceLoadMonitor.snapshot()
+                if (profile == LocalModelProfile.QWEN2_VL_2B &&
+                    (beforeInference.availableRamBytes < qwenMinimumRamBytes || beforeInference.lowMemory)
+                ) {
+                    app.localModelManager.selectProfile(LocalModelProfile.SMOLVLM2_500M).getOrThrow()
+                    profile = LocalModelProfile.SMOLVLM2_500M
+                    setMessage("После загрузки Qwen осталось мало RAM. Переключаюсь на SmolVLM2-500M.")
+                    modelFile = app.localModelManager.ensureModel()
+                    beforeInference = app.deviceLoadMonitor.snapshot()
+                }
+                val activeMinimumRamBytes = if (profile == LocalModelProfile.QWEN2_VL_2B) {
+                    qwenMinimumRamBytes
+                } else {
+                    1_500L * 1024L * 1024L
+                }
+                if (beforeInference.availableRamBytes < activeMinimumRamBytes || beforeInference.lowMemory) {
+                    throw IllegalStateException(
+                        "Запуск отложен: свободной RAM осталось ${beforeInference.availableRamBytes / 1_048_576} МБ; для ${profile.title} требуется ориентировочно ${activeMinimumRamBytes / 1_048_576} МБ."
+                    )
+                }
+                app.localVisionEngine.initialize(modelFile)
+                _uiState.value = _uiState.value.copy(localModelReady = true)
+                app.logger.info("LocalAI", "${profile.title}: SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
+                setMessage("Локальный ИИ готов. Интернет для дальнейшего анализа не требуется.")
+            } catch (error: Throwable) {
+                val message = error.message ?: error.javaClass.simpleName
+                _uiState.value = _uiState.value.copy(localModelReady = false, lastError = message)
+                app.logger.error("LocalAI", "Не удалось подготовить локальную модель: $message")
+                setMessage("Ошибка локальной модели: $message")
+            }
+        }
+    }
+
+    fun startLocalAgent(goal: String) {
+        val result = app.localAgent.start(app.appScope, goal)
+        if (result.isSuccess) {
+            _uiState.value = _uiState.value.copy(lastError = null)
+            app.logger.info("LocalAI", "Запущен локальный автономный агент. Цель: $goal")
+            setMessage("Локальный автономный агент запущен.")
+        } else {
+            val message = result.exceptionOrNull()?.message ?: "Не удалось запустить локального агента."
+            _uiState.value = _uiState.value.copy(lastError = message)
+            setMessage(message)
+        }
+    }
+
+    fun stopLocalAgent() {
+        app.localAgent.stop("Остановлено пользователем")
+        setMessage("Локальный агент остановлен.")
+    }
+
+    fun startAutonomousMode(goal: String) = startLocalAgent(goal)
+
     fun stopAutonomousMode() {
+        stopLocalAgent()
         app.loopController.stopAutonomousLoop("Остановлено пользователем с пульта")
-        setMessage("Автономный режим остановлен.")
     }
 
     fun toggleLocalServer() {
@@ -332,7 +428,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 backendError = backendErr,
                 diagnosticsRunning = false
             )
-            val items = withLocalVisionDiagnostics(evaluateDiagnostics(storageOk, storageErr))
+            val items = evaluateDiagnostics(storageOk, storageErr)
             _uiState.value = _uiState.value.copy(
                 diagnostics = items,
                 diagnosticSummary = items.joinToString("\n") { "• ${it.title}: ${it.status.labelRu}" },
@@ -565,39 +661,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     private fun rebuildDiagnostics() {
-        val items = withLocalVisionDiagnostics(evaluateDiagnostics(storageOk = true, storageErr = null))
+        val items = evaluateDiagnostics(storageOk = true, storageErr = null)
         _uiState.value = _uiState.value.copy(diagnostics = items)
-    }
-
-    private fun withLocalVisionDiagnostics(items: List<DiagnosticItem>): List<DiagnosticItem> {
-        val ocr = app.latestLocalOcr.value
-        val item = when {
-            ocr == null -> DiagnosticItem(
-                id = "local_ocr",
-                title = "Локальное зрение / OCR",
-                status = DiagStatus.NOT_CHECKED,
-                detail = "Bundled ML Kit пока не обработал кадр. Запустите захват экрана."
-            )
-            ocr.error != null -> DiagnosticItem(
-                id = "local_ocr",
-                title = "Локальное зрение / OCR",
-                status = DiagStatus.ERROR,
-                detail = "Ошибка обработки кадра #${ocr.frameId}: ${ocr.error}"
-            )
-            else -> DiagnosticItem(
-                id = "local_ocr",
-                title = "Локальное зрение / OCR",
-                status = DiagStatus.WORKING,
-                detail = "На устройстве обработан кадр #${ocr.frameId}; блоков текста: ${ocr.blockCount}. Bundled ML Kit Latin model, без API/сети. Кириллица/русский текст этой моделью не поддерживаются."
-            )
-        }
-        return items + item
     }
 
     private fun evaluateDiagnostics(storageOk: Boolean, storageErr: String?): List<DiagnosticItem> {
         val s = app.loopController.buildStatusSnapshot()
         val u = _uiState.value
-        return DiagnosticsEvaluator.evaluate(
+        val base = DiagnosticsEvaluator.evaluate(
             DiagnosticsInput(
                 captureActive = s.captureActive,
                 lastFrameId = s.lastFrameId,
@@ -621,6 +692,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 storageError = storageErr
             )
         )
+        val modelStatus = app.localModelManager.status.value
+        val visionReady = app.localVisionEngine.isReady()
+        val modelItem = DiagnosticItem(
+            id = "local_model_runtime",
+            title = "Локальная VLM / LiteRT-LM",
+            status = when {
+                visionReady -> DiagStatus.WORKING
+                modelStatus.state == com.brautopilot.app.core.localai.ModelState.FAILED -> DiagStatus.ERROR
+                else -> DiagStatus.NOT_CONFIGURED
+            },
+            detail = when {
+                visionReady -> "${modelStatus.profile.title}: runtime инициализирован на CPU."
+                else -> modelStatus.message
+            }
+        )
+        val ocrStatus = app.localScreenVision.latest.value
+        val ocrItem = DiagnosticItem(
+            id = "local_ocr",
+            title = "Локальный OCR",
+            status = when {
+                ocrStatus == null -> DiagStatus.NOT_CHECKED
+                ocrStatus.error != null -> DiagStatus.ERROR
+                else -> DiagStatus.WORKING
+            },
+            detail = when {
+                ocrStatus == null -> "Bundled ML Kit ожидает первый кадр от локального агента."
+                ocrStatus.error != null -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.error}"
+                else -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.blockCount} блоков; ML Kit Latin + Tesseract Russian: ${if (ocrStatus.russianOcrReady) "готов" else ocrStatus.warning ?: "ожидание"}."
+            }
+        )
+        val agentStatus = app.localAgent.status.value
+        val agentItem = DiagnosticItem(
+            id = "local_agent",
+            title = "Локальный автономный агент",
+            status = when {
+                agentStatus.running -> DiagStatus.WORKING
+                !agentStatus.error.isNullOrBlank() -> DiagStatus.ERROR
+                else -> DiagStatus.NOT_CONFIGURED
+            },
+            detail = if (agentStatus.running) {
+                "Фаза: ${agentStatus.phase}; шаг ${agentStatus.step}; последний inference ${agentStatus.lastInferenceMs} мс."
+            } else {
+                agentStatus.error ?: "Агент не запущен. Backend для локального режима не требуется."
+            }
+        )
+        return base + listOf(modelItem, ocrItem, agentItem)
     }
 
     private fun checkStorageProbe(): Pair<Boolean, String?> = runCatching {

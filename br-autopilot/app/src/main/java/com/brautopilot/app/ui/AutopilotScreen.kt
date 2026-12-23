@@ -32,12 +32,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.brautopilot.app.core.localai.LocalModelProfile
 import com.brautopilot.app.core.model.CommandType
 import com.brautopilot.app.core.rules.RuleCategory
 import com.brautopilot.app.core.settings.AppSettings
 import com.brautopilot.app.ui.components.BrandLogoCanvas
 import com.brautopilot.app.ui.components.DiagnosticsTab
 import com.brautopilot.app.ui.components.LogsTab
+import com.brautopilot.app.ui.components.LocalAiTab
 import com.brautopilot.app.ui.components.OverviewTab
 import com.brautopilot.app.ui.components.RulesTab
 import com.brautopilot.app.ui.components.SettingsTab
@@ -60,6 +62,10 @@ fun AutopilotScreen(
     onOpenNotifications: () -> Unit,
     onToggleLocalServer: () -> Unit,
     onStartAutonomous: (String) -> Unit,
+    onPrepareLocalModel: () -> Unit,
+    onSelectLocalModel: (LocalModelProfile) -> Unit,
+    onStartLocalAgent: (String) -> Unit,
+    onStopLocalAgent: () -> Unit,
     onStopAutonomous: () -> Unit,
     onRunFullDiagnostics: () -> Unit,
     onRunGestureTest: (CommandType) -> Unit,
@@ -81,7 +87,7 @@ fun AutopilotScreen(
     onClearMessage: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Пульт", "Тесты", "Диагн.", "Знания", "Журнал", "Настр.")
+    val tabs = listOf("Пульт", "Тесты", "Диагн.", "Знания", "Журнал", "Настр.", "Локальный ИИ")
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.uiMessage) {
@@ -108,7 +114,7 @@ fun AutopilotScreen(
                                     color = AccentEmerald
                                 )
                                 Text(
-                                    text = "SALAM_BRAT GAMES  •  v2.1.0",
+                                    text = "SALAM_BRAT GAMES  •  v3.0.0",
                                     fontSize = 10.sp,
                                     color = AccentCyan,
                                     letterSpacing = 1.sp
@@ -208,6 +214,14 @@ fun AutopilotScreen(
                     onRotateToken = onRotateToken,
                     onConnectRelay = onConnectRelay,
                     onDisconnectRelay = onDisconnectRelay
+                )
+
+                6 -> LocalAiTab(
+                    state = state,
+                    onPrepareModel = onPrepareLocalModel,
+                    onSelectModel = onSelectLocalModel,
+                    onStart = onStartLocalAgent,
+                    onStop = onStopLocalAgent
                 )
             }
         }
