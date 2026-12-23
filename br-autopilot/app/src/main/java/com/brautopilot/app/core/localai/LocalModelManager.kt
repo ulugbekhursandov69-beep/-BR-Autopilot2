@@ -85,11 +85,6 @@ class LocalModelManager(private val filesDir: File) {
         val target = modelFile(profile)
         val partial = partialFile(profile)
         target.parentFile?.mkdirs()
-        val requiredStorage = profile.sizeBytes + 256L * 1024L * 1024L
-        val availableStorage = StatFs(filesDir.absolutePath).availableBytes
-        if (availableStorage < requiredStorage) {
-            throw IllegalStateException("Недостаточно места: нужно не менее ${requiredStorage / 1_048_576} МБ, доступно ${availableStorage / 1_048_576} МБ.")
-        }
         if (target.isFile && target.length() == profile.sizeBytes &&
             sha256(target).equals(profile.sha256, ignoreCase = true)
         ) {
@@ -114,6 +109,11 @@ class LocalModelManager(private val filesDir: File) {
         if (downloaded == profile.sizeBytes) {
             partial.delete()
             downloaded = 0L
+        }
+        val requiredStorage = profile.sizeBytes + 256L * 1024L * 1024L
+        val availableStorage = StatFs(filesDir.absolutePath).availableBytes
+        if (availableStorage < requiredStorage) {
+            throw IllegalStateException("Недостаточно места: нужно не менее ${requiredStorage / 1_048_576} МБ, доступно ${availableStorage / 1_048_576} МБ.")
         }
         _status.value = ModelDownloadStatus(profile, ModelState.DOWNLOADING, downloaded, profile.sizeBytes, "Загрузка ${profile.title}…")
 
