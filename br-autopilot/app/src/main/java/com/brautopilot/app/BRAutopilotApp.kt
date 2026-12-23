@@ -109,6 +109,25 @@ class BRAutopilotApp : Application() {
             timeProvider = timeProvider
         )
         frameBuffer = ScreenFrameBuffer()
+        localScreenVision = LocalScreenVision()
+        appScope.launch {
+            var lastOcrAtMs = 0L
+            frameBuffer.latestFrame.collect { frame ->
+                if (frame != null && frame.capturedAtMs - lastOcrAtMs >= 1_500L) {
+                    lastOcrAtMs = frame.capturedAtMs
+                    runCatching { localScreenVision.recognize(frame) }
+                        .onSuccess { latestLocalOcr.value = it }
+                        .onFailure { error ->
+                            latestLocalOcr.value = LocalOcrSnapshot(
+                                frameId = frame.frameId,
+                                processedAtMs = timeProvider.nowMs(),
+                                error = error.message ?: error.javaClass.simpleName
+                            )
+                            logger.warn("LocalOCR", "Ошибка локального OCR: ${error.message}")
+                        }
+                }
+            }
+        }
         refreshDisplayMetrics()
         gestureExecutor = AndroidGestureExecutor()
         loopController = AutonomousLoopController(
@@ -123,7 +142,6 @@ class BRAutopilotApp : Application() {
         localModelManager = LocalModelManager(filesDir)
         localVisionEngine = LocalVisionEngine(this)
         localExperienceStore = LocalExperienceStore(this)
-        localScreenVision = LocalScreenVision()
         deviceLoadMonitor = DeviceLoadMonitor(this)
         localAgent = LocalAutonomousAgent(
             capture = frameBuffer,
