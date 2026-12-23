@@ -75,7 +75,7 @@ jobs:
           echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -174,13 +174,13 @@ jobs:
             APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-debug.apk"
             RELEASE_APK_URL="${BASE_URL}/${RELEASE_APK_NAME}"
             AAB_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.aab"
-            echo "### BR AUTOPILOT ULTIMATE v2.0.0 — GitHub Release опубликован" >> "$GITHUB_STEP_SUMMARY"
+            echo "### BR AUTOPILOT ULTIMATE v3.0.0 — GitHub Release опубликован" >> "$GITHUB_STEP_SUMMARY"
             echo "- Debug APK: [$APK_URL]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
             echo "- Release APK: [$RELEASE_APK_URL]($RELEASE_APK_URL)" >> "$GITHUB_STEP_SUMMARY"
             echo "- AAB: [$AAB_URL]($AAB_URL)" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### BR AUTOPILOT ULTIMATE v2.0.0 — сборка готова, GitHub Release заблокирован правами" >> "$GITHUB_STEP_SUMMARY"
-            echo "- APK и AAB загружены как Actions artifact: BR-AUTOPILOT-ULTIMATE-v2.0.0" >> "$GITHUB_STEP_SUMMARY"
+            echo "### BR AUTOPILOT ULTIMATE v3.0.0 — сборка готова, GitHub Release заблокирован правами" >> "$GITHUB_STEP_SUMMARY"
+            echo "- APK и AAB загружены как Actions artifact: BR-AUTOPILOT-ULTIMATE-v3.0.0" >> "$GITHUB_STEP_SUMMARY"
             echo "- Разрешите GITHUB_TOKEN запись Contents в Settings → Actions → General → Workflow permissions, затем повторите запуск." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "- Подпись Release APK/AAB: ${RELEASE_SIGNED}" >> "$GITHUB_STEP_SUMMARY"
