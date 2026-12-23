@@ -4,7 +4,7 @@ import com.brautopilot.app.core.model.AgentCommand
 import com.brautopilot.app.core.model.CommandType
 import com.brautopilot.app.core.model.RiskLevel
 import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 
 data class LocalDecision(
     val observation: String,
@@ -26,6 +26,7 @@ class LocalDecisionEngine {
         goal: String,
         previousFeedback: String?,
         recentExperience: List<String>,
+        ocrText: String,
         step: Int
     ): String = """
 Ты — локальный игровой помощник для Black Russia. Анализируй только видимые факты на изображении.
@@ -36,6 +37,7 @@ class LocalDecisionEngine {
 Шаг: $step
 Результат предыдущего действия: ${previousFeedback ?: "нет"}
 Последний опыт: ${recentExperience.joinToString(" | ").ifBlank { "нет" }}
+OCR (может содержать ошибки): ${ocrText.ifBlank { "текст не распознан" }}
 Разрешены команды: tap, swipe, hold, drag, back, wait. Не используй покупки, донаты,
 удаление имущества, азартные игры, чат, сделки, ввод паролей или подтверждение платежей.
 Координаты нормализованы 0..1 относительно всего кадра.
