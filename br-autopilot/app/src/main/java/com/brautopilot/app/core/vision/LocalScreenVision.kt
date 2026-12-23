@@ -6,6 +6,9 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.Closeable
@@ -29,6 +32,8 @@ class LocalScreenVision : Closeable {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val mutex = Mutex()
     private var cached: LocalOcrSnapshot? = null
+    private val _latest = MutableStateFlow<LocalOcrSnapshot?>(null)
+    val latest: StateFlow<LocalOcrSnapshot?> = _latest.asStateFlow()
 
     suspend fun recognize(frame: ScreenFrame): LocalOcrSnapshot = mutex.withLock {
         cached?.takeIf { it.frameId == frame.frameId }?.let { return@withLock it }
@@ -73,11 +78,13 @@ class LocalScreenVision : Closeable {
             }
         }
         cached = snapshot
+        _latest.value = snapshot
         snapshot
     }
 
     override fun close() {
         recognizer.close()
         cached = null
+        _latest.value = null
     }
 }
