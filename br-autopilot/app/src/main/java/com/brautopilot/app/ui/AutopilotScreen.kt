@@ -108,7 +108,7 @@ fun AutopilotScreen(
                                     color = AccentEmerald
                                 )
                                 Text(
-                                    text = "SALAM_BRAT GAMES  •  v2.0.0",
+                                    text = "SALAM_BRAT GAMES  •  v2.1.0",
                                     fontSize = 10.sp,
                                     color = AccentCyan,
                                     letterSpacing = 1.sp
