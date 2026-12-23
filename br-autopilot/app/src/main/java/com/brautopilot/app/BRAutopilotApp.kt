@@ -11,9 +11,14 @@ import com.brautopilot.app.core.ai.ApiBudgetTracker
 import com.brautopilot.app.core.ai.BackendAiClient
 import com.brautopilot.app.core.ai.FileBudgetStorage
 import com.brautopilot.app.core.logging.ActionLogger
-import com.brautopilot.app.core.rules.FileRuleStorage
+import com.brautopilot.app.core.localai.DeviceLoadMonitor
+import com.brautopilot.app.core.localai.LocalDecisionEngine
+import com.brautopilot.app.core.localai.LocalExperienceStore
+import com.brautopilot.app.core.localai.LocalModelManager
 import com.brautopilot.app.core.vision.LocalOcrSnapshot
 import com.brautopilot.app.core.vision.LocalScreenVision
+import com.brautopilot.app.core.localai.LocalVisionEngine
+import com.brautopilot.app.core.rules.FileRuleStorage
 import com.brautopilot.app.core.rules.GameRuleRepository
 import com.brautopilot.app.core.security.KeystoreSecretStore
 import com.brautopilot.app.core.security.SafetyGuard
@@ -24,6 +29,7 @@ import com.brautopilot.app.service.capture.MediaProjectionCaptureService
 import com.brautopilot.app.service.capture.ScreenFrameBuffer
 import com.brautopilot.app.service.loop.AutonomousLoopController
 import com.brautopilot.app.service.loop.FileLoopProgressStorage
+import com.brautopilot.app.service.loop.LocalAutonomousAgent
 import com.brautopilot.app.service.network.NetworkBridgeManager
 import com.brautopilot.app.util.SystemTimeProvider
 import com.brautopilot.app.util.TimeProvider
@@ -56,14 +62,24 @@ class BRAutopilotApp : Application() {
         private set
     lateinit var frameBuffer: ScreenFrameBuffer
         private set
-    lateinit var localScreenVision: LocalScreenVision
-        private set
-    val latestLocalOcr = MutableStateFlow<LocalOcrSnapshot?>(null)
     lateinit var gestureExecutor: AndroidGestureExecutor
         private set
     lateinit var loopController: AutonomousLoopController
         private set
     lateinit var networkBridge: NetworkBridgeManager
+        private set
+    lateinit var localModelManager: LocalModelManager
+        private set
+    lateinit var localVisionEngine: LocalVisionEngine
+        private set
+    lateinit var localAgent: LocalAutonomousAgent
+        private set
+    lateinit var localExperienceStore: LocalExperienceStore
+        private set
+    lateinit var localScreenVision: LocalScreenVision
+        private set
+    val latestLocalOcr = MutableStateFlow<LocalOcrSnapshot?>(null)
+    lateinit var deviceLoadMonitor: DeviceLoadMonitor
         private set
 
     override fun onCreate() {
@@ -93,25 +109,6 @@ class BRAutopilotApp : Application() {
             timeProvider = timeProvider
         )
         frameBuffer = ScreenFrameBuffer()
-        localScreenVision = LocalScreenVision()
-        appScope.launch {
-            var lastOcrAtMs = 0L
-            frameBuffer.latestFrame.collect { frame ->
-                if (frame != null && frame.capturedAtMs - lastOcrAtMs >= 1_500L) {
-                    lastOcrAtMs = frame.capturedAtMs
-                    runCatching { localScreenVision.recognize(frame) }
-                        .onSuccess { latestLocalOcr.value = it }
-                        .onFailure { error ->
-                            latestLocalOcr.value = LocalOcrSnapshot(
-                                frameId = frame.frameId,
-                                processedAtMs = timeProvider.nowMs(),
-                                error = error.message ?: error.javaClass.simpleName
-                            )
-                            logger.warn("LocalOCR", "Ошибка локального OCR: ${error.message}")
-                        }
-                }
-            }
-        }
         refreshDisplayMetrics()
         gestureExecutor = AndroidGestureExecutor()
         loopController = AutonomousLoopController(
@@ -123,6 +120,22 @@ class BRAutopilotApp : Application() {
             progressStorage = FileLoopProgressStorage(File(filesDir, "loop_progress.json"))
         )
         loopController.setAiBackendConfigured(settingsRepository.current().backendUrl.isNotBlank())
+        localModelManager = LocalModelManager(filesDir)
+        localVisionEngine = LocalVisionEngine(this)
+        localExperienceStore = LocalExperienceStore(this)
+        localScreenVision = LocalScreenVision()
+        deviceLoadMonitor = DeviceLoadMonitor(this)
+        localAgent = LocalAutonomousAgent(
+            capture = frameBuffer,
+            gestures = gestureExecutor,
+            loopController = loopController,
+            safetyGuard = safetyGuard,
+            vision = localVisionEngine,
+            decisionEngine = LocalDecisionEngine(),
+            memory = localExperienceStore,
+            ocr = localScreenVision,
+            loadMonitor = deviceLoadMonitor
+        )
         networkBridge = NetworkBridgeManager(
             scope = appScope,
             loopController = loopController,
@@ -131,7 +144,7 @@ class BRAutopilotApp : Application() {
             ruleRepository = ruleRepository,
             timeProvider = timeProvider
         )
-        logger.info("App", "BR AUTOPILOT ULTIMATE v2.1.0 (SALAM_BRAT GAMES) инициализирован.")
+        logger.info("App", "BR AUTOPILOT ULTIMATE v3.0.0 (SALAM_BRAT GAMES) инициализирован.")
     }
 
     /**
@@ -168,9 +181,11 @@ class BRAutopilotApp : Application() {
     }
 
     override fun onTerminate() {
+        localAgent.stop("Завершение приложения")
         loopController.stopAutonomousLoop("Завершение приложения")
-        networkBridge.shutdownAll()
         runCatching { localScreenVision.close() }
+        appScope.launch { runCatching { localVisionEngine.shutdown() } }
+        networkBridge.shutdownAll()
         super.onTerminate()
     }
 }

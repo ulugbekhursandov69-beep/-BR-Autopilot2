@@ -44,7 +44,7 @@ fun DiagnosticsTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Диагностика компонентов", style = MaterialTheme.typography.titleMedium)
+                Text("Диагностика (13 подсистем)", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Работает: $okCount/${items.size}  •  Ошибок: $errCount",
                     style = MaterialTheme.typography.bodySmall,
