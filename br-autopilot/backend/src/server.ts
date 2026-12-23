@@ -7,6 +7,7 @@ const PORT = Number(process.env.PORT || 8080);
 const OPENAI_API_KEY = (process.env.OPENAI_API_KEY || "").trim();
 const APP_BACKEND_TOKEN = (process.env.APP_BACKEND_TOKEN || "").trim();
 const RELAY_TOKEN = (process.env.RELAY_TOKEN || APP_BACKEND_TOKEN).trim();
+const RELAY_API_TOKEN = (process.env.RELAY_API_TOKEN || "").trim();
 const DEFAULT_MODEL = (process.env.DEFAULT_MODEL || "gpt-4.1-mini").trim();
 const ALLOWED_MODELS = new Set(
   (process.env.ALLOWED_MODELS || "gpt-4.1-mini,gpt-4.1,gpt-4o-mini,gpt-4o")
