@@ -8,6 +8,7 @@ const port = 18081;
 const baseUrl = `http://127.0.0.1:${port}`;
 const token = "br-autopilot-integration-test-token";
 let server;
+let connectedDevice;
 
 before(async () => {
   server = spawn(process.execPath, ["dist/server.js"], {
@@ -17,6 +18,7 @@ before(async () => {
       PORT: String(port),
       APP_BACKEND_TOKEN: token,
       RELAY_TOKEN: "br-autopilot-relay-test-token",
+      RELAY_API_TOKEN: "br-autopilot-relay-api-test-token",
       OPENAI_API_KEY: ""
     },
     stdio: ["ignore", "pipe", "pipe"]
@@ -42,6 +44,7 @@ before(async () => {
 });
 
 after(() => {
+  if (connectedDevice && connectedDevice.readyState === WebSocket.OPEN) connectedDevice.close();
   if (server && server.exitCode === null) server.kill("SIGTERM");
 });
 
@@ -101,4 +104,60 @@ test("WebSocket relay rejects invalid bearer tokens", async () => {
     timeout.unref();
   });
   assert.equal(closeCode, 1008);
+});
+
+test("relay API rejects commands when no Android device is connected", async () => {
+  const response = await fetch(`${baseUrl}/api/relay/command`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer br-autopilot-relay-api-test-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ type: "wait", durationMs: 1 })
+  });
+  assert.equal(response.status, 503);
+});
+
+test("authenticated WebSocket device receives ping and returns pong", async () => {
+  connectedDevice = new WebSocket(`ws://127.0.0.1:${port}/ws/device`, {
+    headers: { authorization: "Bearer br-autopilot-relay-test-token" }
+  });
+  await new Promise((resolve, reject) => {
+    connectedDevice.once("open", resolve);
+    connectedDevice.once("error", reject);
+  });
+  const pong = new Promise((resolve, reject) => {
+    connectedDevice.once("message", (data) => resolve(data.toString()));
+    connectedDevice.once("error", reject);
+  });
+  connectedDevice.send("ping");
+  assert.equal(await pong, "pong");
+});
+
+test("relay API dispatches a command and returns the correlated device result", async () => {
+  const incoming = new Promise((resolve, reject) => {
+    connectedDevice.once("message", (data) => {
+      try { resolve(JSON.parse(data.toString())); } catch (error) { reject(error); }
+    });
+  });
+  const responsePromise = fetch(`${baseUrl}/api/relay/command`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer br-autopilot-relay-api-test-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ type: "wait", durationMs: 1 })
+  });
+  const command = await incoming;
+  assert.equal(command.type, "wait");
+  assert.equal(typeof command.id, "string");
+  connectedDevice.send(JSON.stringify({
+    event: "result",
+    result: { commandId: command.id, status: "ok", message: "verified" }
+  }));
+  const response = await responsePromise;
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.commandId, command.id);
+  assert.equal(body.result.status, "ok");
 });
