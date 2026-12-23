@@ -705,7 +705,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             detail = when {
                 ocrStatus == null -> "Bundled ML Kit ожидает первый кадр от локального агента."
                 ocrStatus.error != null -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.error}"
-                else -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.blockCount} текстовых блоков; локальные ML Kit распознаватели латиницы и кириллицы."
+                else -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.blockCount} блоков; ML Kit Latin + Tesseract Russian: ${if (ocrStatus.russianOcrReady) "готов" else ocrStatus.warning ?: "ожидание"}."
             }
         )
         val agentStatus = app.localAgent.status.value
