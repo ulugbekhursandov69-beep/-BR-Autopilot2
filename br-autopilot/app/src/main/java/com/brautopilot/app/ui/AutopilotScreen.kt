@@ -38,6 +38,7 @@ import com.brautopilot.app.core.settings.AppSettings
 import com.brautopilot.app.ui.components.BrandLogoCanvas
 import com.brautopilot.app.ui.components.DiagnosticsTab
 import com.brautopilot.app.ui.components.LogsTab
+import com.brautopilot.app.ui.components.LocalAiTab
 import com.brautopilot.app.ui.components.OverviewTab
 import com.brautopilot.app.ui.components.RulesTab
 import com.brautopilot.app.ui.components.SettingsTab
@@ -60,6 +61,9 @@ fun AutopilotScreen(
     onOpenNotifications: () -> Unit,
     onToggleLocalServer: () -> Unit,
     onStartAutonomous: (String) -> Unit,
+    onPrepareLocalModel: () -> Unit,
+    onStartLocalAgent: (String) -> Unit,
+    onStopLocalAgent: () -> Unit,
     onStopAutonomous: () -> Unit,
     onRunFullDiagnostics: () -> Unit,
     onRunGestureTest: (CommandType) -> Unit,
@@ -81,7 +85,7 @@ fun AutopilotScreen(
     onClearMessage: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Пульт", "Тесты", "Диагн.", "Знания", "Журнал", "Настр.")
+    val tabs = listOf("Пульт", "Тесты", "Диагн.", "Знания", "Журнал", "Настр.", "Локальный ИИ")
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.uiMessage) {
@@ -208,6 +212,13 @@ fun AutopilotScreen(
                     onRotateToken = onRotateToken,
                     onConnectRelay = onConnectRelay,
                     onDisconnectRelay = onDisconnectRelay
+                )
+
+                6 -> LocalAiTab(
+                    state = state,
+                    onPrepareModel = onPrepareLocalModel,
+                    onStart = onStartLocalAgent,
+                    onStop = onStopLocalAgent
                 )
             }
         }
