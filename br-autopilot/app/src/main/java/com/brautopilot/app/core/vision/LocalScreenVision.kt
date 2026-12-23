@@ -6,6 +6,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,8 +52,8 @@ class LocalScreenVision(filesDir: File) : Closeable {
         } else {
             try {
                 val image = InputImage.fromBitmap(bitmap, 0)
-                val latin = runCatching { recognizeWith(latinRecognizer, image) }
-                val russian = runCatching {
+                val latin = attempt { recognizeWith(latinRecognizer, image) }
+                val russian = attempt {
                     withContext(Dispatchers.IO) { russianRecognizer.recognize(bitmap) }
                 }
                 val latinText = latin.getOrNull()?.text?.trim().orEmpty()
@@ -83,6 +84,14 @@ class LocalScreenVision(filesDir: File) : Closeable {
         cached = snapshot
         _latest.value = snapshot
         snapshot
+    }
+
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Throwable) {
+        Result.failure(error)
     }
 
     private suspend fun recognizeWith(recognizer: TextRecognizer, image: InputImage) =
