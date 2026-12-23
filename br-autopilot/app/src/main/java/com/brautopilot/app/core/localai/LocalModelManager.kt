@@ -1,5 +1,6 @@
 package com.brautopilot.app.core.localai
 
+import android.os.StatFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +45,7 @@ enum class LocalModelProfile(
 enum class ModelState { MISSING, DOWNLOADING, VERIFYING, READY, FAILED }
 
 data class ModelDownloadStatus(
-    val profile: LocalModelProfile = LocalModelProfile.QWEN2_VL_2B,
+    val profile: LocalModelProfile = LocalModelProfile.SMOLVLM2_500M,
     val state: ModelState = ModelState.MISSING,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = profile.sizeBytes,
@@ -55,7 +56,7 @@ data class ModelDownloadStatus(
 }
 
 class LocalModelManager(private val filesDir: File) {
-    @Volatile private var selectedProfile: LocalModelProfile = LocalModelProfile.QWEN2_VL_2B
+    @Volatile private var selectedProfile: LocalModelProfile = LocalModelProfile.SMOLVLM2_500M
     private fun modelFile(profile: LocalModelProfile) = File(File(filesDir, "models"), profile.fileName)
     private fun partialFile(profile: LocalModelProfile) = File(File(filesDir, "models"), "${profile.fileName}.part")
 
@@ -84,6 +85,11 @@ class LocalModelManager(private val filesDir: File) {
         val target = modelFile(profile)
         val partial = partialFile(profile)
         target.parentFile?.mkdirs()
+        val requiredStorage = profile.sizeBytes + 256L * 1024L * 1024L
+        val availableStorage = StatFs(filesDir.absolutePath).availableBytes
+        if (availableStorage < requiredStorage) {
+            throw IllegalStateException("Недостаточно места: нужно не менее ${requiredStorage / 1_048_576} МБ, доступно ${availableStorage / 1_048_576} МБ.")
+        }
         if (target.isFile && target.length() == profile.sizeBytes &&
             sha256(target).equals(profile.sha256, ignoreCase = true)
         ) {
