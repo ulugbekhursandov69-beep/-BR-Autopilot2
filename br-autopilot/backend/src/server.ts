@@ -112,6 +112,93 @@ interface AnalyzeBody {
   stepIndex?: number;
 }
 
+
+type CommandType = "tap" | "multi_tap" | "swipe" | "drag" | "hold" | "back" | "wait" | "sequence" | "get_screen" | "get_status" | "emergency_stop";
+const COMMAND_TYPES = new Set<CommandType>([
+  "tap", "multi_tap", "swipe", "drag", "hold", "back", "wait",
+  "sequence", "get_screen", "get_status", "emergency_stop"
+]);
+
+function normalizeCommand(
+  raw: unknown,
+  options: { allowReadOnly?: boolean; allowEmergencyStop?: boolean; depth?: number } = {}
+): { command?: Record<string, unknown>; error?: string } {
+  const depth = options.depth ?? 0;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "Команда должна быть JSON-объектом." };
+  const input = raw as Record<string, unknown>;
+  if (typeof input.type !== "string" || !COMMAND_TYPES.has(input.type as CommandType)) return { error: "Неизвестный тип команды." };
+  const type = input.type as CommandType;
+  if (depth > 0 && type === "sequence") return { error: "Вложенные sequence запрещены." };
+  if (!options.allowReadOnly && (type === "get_screen" || type === "get_status")) return { error: "Read-only команда недопустима в этом контексте." };
+  if (!options.allowEmergencyStop && type === "emergency_stop") return { error: "Emergency stop недопустим в этом контексте." };
+
+  const out: Record<string, unknown> = { type, riskLevel: input.riskLevel === "dangerous" ? "dangerous" : "normal", confirmedByUser: false };
+  const numberField = (key: string, min: number, max: number, required = false): string | null => {
+    const value = input[key];
+    if (value === undefined || value === null) return required ? `Отсутствует поле ${key}.` : null;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) return `Поле ${key} вне допустимого диапазона.`;
+    out[key] = value;
+    return null;
+  };
+  const integerField = (key: string, min: number, max: number, defaultValue: number, required = false): string | null => {
+    const value = input[key] === undefined ? defaultValue : input[key];
+    if (required && value === undefined) return `Отсутствует поле ${key}.`;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) return `Поле ${key} вне допустимого диапазона.`;
+    out[key] = value;
+    return null;
+  };
+  const coords = (keys: string[]) => {
+    for (const key of keys) {
+      const error = numberField(key, 0, 1, true);
+      if (error) return error;
+    }
+    return null;
+  };
+
+  let error: string | null = null;
+  switch (type) {
+    case "tap":
+      error = coords(["x", "y"]); break;
+    case "multi_tap":
+      error = coords(["x", "y"]) || integerField("count", 2, 5, 2) || integerField("intervalMs", 40, 2000, 120); break;
+    case "swipe":
+      error = coords(["x1", "y1", "x2", "y2"]) || integerField("durationMs", 20, 5000, 300); break;
+    case "drag":
+      error = coords(["x1", "y1", "x2", "y2"]) || integerField("durationMs", 20, 5000, 550) || integerField("holdBeforeDragMs", 20, 2000, 260); break;
+    case "hold":
+      error = coords(["x", "y"]) || integerField("durationMs", 20, 5000, 600); break;
+    case "wait":
+      error = integerField("durationMs", 0, 10000, 500); break;
+    case "sequence": {
+      if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > 10) {
+        error = "Sequence должна содержать от 1 до 10 шагов.";
+        break;
+      }
+      const steps: Record<string, unknown>[] = [];
+      for (const step of input.steps) {
+        const normalized = normalizeCommand(step, { allowReadOnly: false, allowEmergencyStop: false, depth: depth + 1 });
+        if (!normalized.command) { error = normalized.error || "Некорректный шаг sequence."; break; }
+        steps.push(normalized.command);
+      }
+      if (!error) out.steps = steps;
+      if (steps.some(step => step.riskLevel === "dangerous")) out.riskLevel = "dangerous";
+      break;
+    }
+    case "back":
+    case "get_screen":
+    case "get_status":
+    case "emergency_stop":
+      break;
+  }
+  if (error) return { error };
+  if (typeof input.id === "string" && input.id.trim()) out.id = input.id.trim().slice(0, 128);
+  if (typeof input.note === "string") out.note = input.note.slice(0, 300);
+  if (typeof input.reasoning === "string") out.reasoning = input.reasoning.slice(0, 500);
+  if (typeof input.expectedChange === "boolean") out.expectedChange = input.expectedChange;
+  if (typeof input.requestedAtMs === "number" && Number.isFinite(input.requestedAtMs)) out.requestedAtMs = input.requestedAtMs;
+  return { command: out };
+}
+
 const SYSTEM_PROMPT = `Ты — модуль анализа экрана для Android-приложения BR AUTOPILOT ULTIMATE (SALAM_BRAT GAMES).
 Отвечай СТРОГО валидным JSON без markdown-обёртки со следующими полями:
 {
@@ -150,12 +237,14 @@ app.post("/api/analyze", rateLimit, requireAuth(APP_BACKEND_TOKEN), async (req, 
   const body = (req.body || {}) as AnalyzeBody;
   const goal = String(body.goal || "").trim().slice(0, 500);
   const imageB64 = String(body.frame?.imageBase64 || "").trim();
-  const mime = body.frame?.mimeType === "image/png" ? "image/png" : "image/jpeg";
+  const mimeType = body.frame?.mimeType || "image/jpeg";
+  const mime = mimeType === "image/png" ? "image/png" : "image/jpeg";
   const requestedModel = String(body.model || DEFAULT_MODEL).trim();
   const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : DEFAULT_MODEL;
 
-  if (!goal || !imageB64) {
-    res.status(400).json({ error: "Требуются поля goal и frame.imageBase64." });
+  if (!goal || !imageB64 || !["image/jpeg", "image/png"].includes(String(mimeType)) ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(imageB64) || Buffer.from(imageB64, "base64").length > 5 * 1024 * 1024) {
+    res.status(400).json({ error: "Требуются goal и корректный JPEG/PNG frame.imageBase64 размером не более 5 MiB." });
     return;
   }
 
@@ -217,6 +306,14 @@ app.post("/api/analyze", rateLimit, requireAuth(APP_BACKEND_TOKEN), async (req, 
     };
     const rawContent = data.choices?.[0]?.message?.content || "{}";
     const parsed = JSON.parse(rawContent) as Record<string, unknown>;
+    const rawCommand = parsed.command;
+    const normalized = rawCommand == null
+      ? { command: undefined }
+      : normalizeCommand(rawCommand, { allowReadOnly: false, allowEmergencyStop: false });
+    if (rawCommand != null && !normalized.command) {
+      res.status(502).json({ error: "AI вернул небезопасную или некорректную команду.", detail: normalized.error });
+      return;
+    }
 
     const promptTokens = data.usage?.prompt_tokens || 0;
     const completionTokens = data.usage?.completion_tokens || 0;
@@ -229,7 +326,7 @@ app.post("/api/analyze", rateLimit, requireAuth(APP_BACKEND_TOKEN), async (req, 
       goalComplete: Boolean(parsed.goalComplete),
       summary: typeof parsed.summary === "string" ? parsed.summary : "",
       matchedRuleId: typeof parsed.matchedRuleId === "string" ? parsed.matchedRuleId : null,
-      command: parsed.command || null,
+      command: normalized.command || null,
       modelUsed: model,
       estimatedCostUsd
     });
@@ -354,21 +451,18 @@ app.get("/api/relay/status", rateLimit, requireAuth(RELAY_API_TOKEN), (_req, res
 
 app.post("/api/relay/command", rateLimit, requireAuth(RELAY_API_TOKEN), async (req, res) => {
   const body = req.body as Record<string, unknown> | undefined;
-  const allowedTypes = new Set([
-    "tap", "multi_tap", "swipe", "drag", "hold", "back",
-    "wait", "sequence", "get_screen", "get_status", "emergency_stop"
-  ]);
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      typeof body.type !== "string" || !allowedTypes.has(body.type)) {
-    res.status(400).json({ error: "Некорректная команда: требуется поддерживаемое поле type." });
+  const normalized = normalizeCommand(body, { allowReadOnly: true, allowEmergencyStop: true });
+  if (!normalized.command) {
+    res.status(400).json({ error: "Некорректная команда.", detail: normalized.error });
     return;
   }
 
-  const commandId = typeof body.id === "string" && body.id.trim()
-    ? body.id.trim().slice(0, 128)
+  // Remote callers can request dangerous actions, but cannot mark them as user-confirmed.
+  const commandId = typeof normalized.command.id === "string"
+    ? normalized.command.id
     : crypto.randomUUID();
   try {
-    const result = await dispatchCommandToDevice({ ...body, id: commandId });
+    const result = await dispatchCommandToDevice({ ...normalized.command, id: commandId });
     res.json({ commandId, result });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Ошибка relay-команды.";
