@@ -642,7 +642,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun evaluateDiagnostics(storageOk: Boolean, storageErr: String?): List<DiagnosticItem> {
         val s = app.loopController.buildStatusSnapshot()
         val u = _uiState.value
-        return DiagnosticsEvaluator.evaluate(
+        val base = DiagnosticsEvaluator.evaluate(
             DiagnosticsInput(
                 captureActive = s.captureActive,
                 lastFrameId = s.lastFrameId,
@@ -666,6 +666,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 storageError = storageErr
             )
         )
+        val modelStatus = app.localModelManager.status.value
+        val visionReady = app.localVisionEngine.isReady()
+        val modelItem = DiagnosticItem(
+            id = "local_model_runtime",
+            title = "Локальная VLM / LiteRT-LM",
+            status = when {
+                visionReady -> DiagStatus.WORKING
+                modelStatus.state == com.brautopilot.app.core.localai.ModelState.FAILED -> DiagStatus.ERROR
+                else -> DiagStatus.NOT_CONFIGURED
+            },
+            detail = when {
+                visionReady -> "${modelStatus.profile.title}: runtime инициализирован на CPU."
+                else -> modelStatus.message
+            }
+        )
+        val agentStatus = app.localAgent.status.value
+        val agentItem = DiagnosticItem(
+            id = "local_agent",
+            title = "Локальный автономный агент",
+            status = when {
+                agentStatus.running -> DiagStatus.WORKING
+                !agentStatus.error.isNullOrBlank() -> DiagStatus.ERROR
+                else -> DiagStatus.NOT_CONFIGURED
+            },
+            detail = if (agentStatus.running) {
+                "Фаза: ${agentStatus.phase}; шаг ${agentStatus.step}; последний inference ${agentStatus.lastInferenceMs} мс."
+            } else {
+                agentStatus.error ?: "Агент не запущен. Backend для локального режима не требуется."
+            }
+        )
+        return base + listOf(modelItem, agentItem)
     }
 
     private fun checkStorageProbe(): Pair<Boolean, String?> = runCatching {
