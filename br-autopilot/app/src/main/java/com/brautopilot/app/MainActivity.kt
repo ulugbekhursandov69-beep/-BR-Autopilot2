@@ -3,7 +3,9 @@ package com.brautopilot.app
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -24,7 +26,11 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) {
+    ) { granted ->
+        viewModel.logCaptureInfo(
+            if (granted) "Разрешение на уведомления предоставлено."
+            else "Уведомления отклонены — на Android 15 включите их для стабильного отображения foreground service."
+        )
         viewModel.refreshDeviceCompat()
     }
 
@@ -32,8 +38,22 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) {
-            viewModel.onMediaProjectionGranted(result.resultCode, data)
+        when {
+            result.resultCode == Activity.RESULT_OK && data != null -> {
+                viewModel.onMediaProjectionGranted(result.resultCode, data)
+            }
+
+            result.resultCode == Activity.RESULT_CANCELED -> {
+                viewModel.reportCaptureError(
+                    "Запрос захвата экрана отменён (resultCode=RESULT_CANCELED). Подтвердите системный диалог и нажмите «Захват экрана» снова."
+                )
+            }
+
+            else -> {
+                viewModel.reportCaptureError(
+                    "Система не вернула разрешение MediaProjection (resultCode=${result.resultCode}, data=${data != null})."
+                )
+            }
         }
     }
 
@@ -49,10 +69,16 @@ class MainActivity : ComponentActivity() {
                     maskedToken = viewModel.maskedToken(),
                     onRequestCapture = { launchMediaProjectionPrompt() },
                     onStopCapture = { viewModel.stopCapture() },
-                    onOpenAccessibility = { DeviceCompatibility.openAccessibilitySettings(this) },
+                    onOpenAccessibility = {
+                        viewModel.logCaptureInfo("Открытие системных настроек Спец. возможностей.")
+                        DeviceCompatibility.openAccessibilitySettings(this)
+                    },
                     onOpenBatterySettings = { DeviceCompatibility.openBatteryOptimizationSettings(this) },
                     onOpenNotifications = { DeviceCompatibility.openNotificationSettings(this) },
                     onToggleLocalServer = { viewModel.toggleLocalServer() },
+                    onRunDiagnostics = { viewModel.runDiagnostics() },
+                    onTestBackGesture = { viewModel.testBackGesture() },
+                    onDismissBanner = { viewModel.dismissBanner() },
                     onEmergencyStop = { viewModel.triggerEmergencyStop() },
                     onResetEmergencyStop = { viewModel.resetEmergencyStop() },
                     onApprovePending = { viewModel.approvePendingCommand() },
@@ -76,8 +102,41 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchMediaProjectionPrompt() {
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+        viewModel.logCaptureInfo("Запрос системного разрешения MediaProjection...")
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            viewModel.reportCaptureError("Системный сервис MediaProjectionManager недоступен.")
+            return
+        }
+
+        val primaryIntent: Intent = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                manager.createScreenCaptureIntent()
+            }
+        } catch (ex: Throwable) {
+            viewModel.logCaptureInfo("Fallback к стандартному Intent MediaProjection: ${ex.message}")
+            manager.createScreenCaptureIntent()
+        }
+
+        try {
+            mediaProjectionLauncher.launch(primaryIntent)
+        } catch (ex: Throwable) {
+            // Fallback for customized OEM ROMs (e.g., HiOS) if default-display config intent fails to launch.
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    viewModel.logCaptureInfo("Повторный запуск без MediaProjectionConfig...")
+                    mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+                } else {
+                    throw ex
+                }
+            } catch (fallbackEx: Throwable) {
+                viewModel.reportCaptureError(
+                    "Не удалось открыть системное окно захвата экрана: ${fallbackEx.javaClass.simpleName}: ${fallbackEx.message}"
+                )
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {

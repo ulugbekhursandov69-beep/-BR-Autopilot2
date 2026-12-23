@@ -20,9 +20,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.IntentCompat
 import com.brautopilot.app.BRAutopilotApp
 import com.brautopilot.app.MainActivity
 import com.brautopilot.app.R
@@ -32,9 +34,15 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Foreground service managing MediaProjection screen capture on Android 10–15.
- * Registers MediaProjection.Callback before createVirtualDisplay() (required on API 34/35)
- * and reacts dynamically to orientation/resolution changes (portrait <-> Black Russia landscape).
+ * Foreground service managing MediaProjection screen capture on Android 10–15 (including TECNO HiOS).
+ *
+ * Key Android 14/15 safeguards:
+ * - Calls startForeground(FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) strictly BEFORE getMediaProjection().
+ * - Registers MediaProjection.Callback BEFORE createVirtualDisplay().
+ * - Reads display rotation via DisplayManager (never Service.display, which throws
+ *   UnsupportedOperationException on Android 11–15!).
+ * - Reuses the single VirtualDisplay via resize() + surface swap on orientation changes.
+ * - Reports every failure back to ActionLogger and ScreenFrameBuffer.lastError.
  */
 class MediaProjectionCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
@@ -42,11 +50,31 @@ class MediaProjectionCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
+    private var displayManager: DisplayManager? = null
 
     private val frameCounter = AtomicLong(1L)
     private var lastEncodedAtMs = 0L
     private var currentCaptureWidth = 0
     private var currentCaptureHeight = 0
+    private var lastRawWidth = 0
+    private var lastRawHeight = 0
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY || mediaProjection == null) return
+            val (newW, newH) = getCurrentDisplaySize()
+            if (newW > 0 && newH > 0 && (newW != lastRawWidth || newH != lastRawHeight)) {
+                val app = application as BRAutopilotApp
+                app.logger.info("MediaProjection", "Поворот/размер дисплея изменился: ${newW}x$newH")
+                runCatching { reconfigureVirtualDisplay(newW, newH) }
+                    .onFailure { ex ->
+                        reportCaptureFailure("Ошибка перенастройки VirtualDisplay: ${ex.message}", stopService = false)
+                    }
+            }
+        }
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -60,7 +88,10 @@ class MediaProjectionCaptureService : Service() {
             if (width > 0 && height > 0) {
                 val app = application as BRAutopilotApp
                 app.logger.info("MediaProjection", "Изменение размера захваченного экрана: ${width}x$height")
-                reconfigureVirtualDisplay(width, height)
+                runCatching { reconfigureVirtualDisplay(width, height) }
+                    .onFailure { ex ->
+                        reportCaptureFailure("Ошибка resize VirtualDisplay: ${ex.message}", stopService = false)
+                    }
             }
         }
     }
@@ -69,6 +100,7 @@ class MediaProjectionCaptureService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        displayManager = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         ensureNotificationChannel()
     }
 
@@ -90,40 +122,45 @@ class MediaProjectionCaptureService : Service() {
             }
 
             ACTION_START -> {
-                startInForeground()
-                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-                val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(EXTRA_RESULT_DATA)
+                if (!startInForegroundSafe()) {
+                    return START_NOT_STICKY
                 }
 
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val resultData = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
+
                 if (resultCode != Activity.RESULT_OK || resultData == null) {
-                    app.logger.error("MediaProjection", "Разрешение на захват экрана не получено.")
-                    stopSelf()
+                    reportCaptureFailure("Разрешение на захват экрана не передано в сервис (code=$resultCode).")
                     return START_NOT_STICKY
                 }
                 startProjection(resultCode, resultData)
             }
 
             else -> {
+                app.logger.warn("MediaProjection", "Сервис запущен без действия — завершение.")
                 stopSelf()
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun startInForeground() {
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startInForegroundSafe(): Boolean {
+        return try {
+            ensureNotificationChannel()
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (ex: Throwable) {
+            reportCaptureFailure("Не удалось запустить foreground service (MediaProjection): ${ex.javaClass.simpleName}: ${ex.message}")
+            false
         }
     }
 
@@ -131,11 +168,21 @@ class MediaProjectionCaptureService : Service() {
         val app = application as BRAutopilotApp
         stopCaptureInternal()
 
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = runCatching { manager.getMediaProjection(resultCode, data) }.getOrNull()
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (manager == null) {
+            reportCaptureFailure("Системный MediaProjectionManager недоступен на устройстве.")
+            return
+        }
+
+        val projection = try {
+            manager.getMediaProjection(resultCode, data)
+        } catch (ex: Throwable) {
+            reportCaptureFailure("Ошибка getMediaProjection(): ${ex.javaClass.simpleName}: ${ex.message}")
+            return
+        }
+
         if (projection == null) {
-            app.logger.error("MediaProjection", "Не удалось получить экземпляр MediaProjection.")
-            stopSelf()
+            reportCaptureFailure("Система вернула null вместо MediaProjection.")
             return
         }
 
@@ -145,26 +192,42 @@ class MediaProjectionCaptureService : Service() {
         captureHandler = handler
         mediaProjection = projection
 
-        // Android 14/15 requirement: callback MUST be registered before createVirtualDisplay()
-        projection.registerCallback(projectionCallback, handler)
+        try {
+            // Android 14/15 requirement: callback MUST be registered BEFORE createVirtualDisplay()
+            projection.registerCallback(projectionCallback, handler)
 
-        val (realW, realH) = getCurrentDisplaySize()
-        app.frameBuffer.updateMetrics(realW, realH, getDisplayRotationDegrees())
-        reconfigureVirtualDisplay(realW, realH)
-        app.frameBuffer.setCaptureActive(true)
-        app.logger.info("MediaProjection", "Захват экрана запущен (${currentCaptureWidth}x$currentCaptureHeight, исходный ${realW}x$realH).")
+            val (realW, realH) = getCurrentDisplaySize()
+            val rotation = getDisplayRotationDegrees()
+            app.frameBuffer.updateMetrics(realW, realH, rotation)
+
+            reconfigureVirtualDisplay(realW, realH)
+            displayManager?.registerDisplayListener(displayListener, handler)
+
+            app.frameBuffer.setCaptureActive(true)
+            app.logger.info(
+                "MediaProjection",
+                "Захват экрана запущен: буфер ${currentCaptureWidth}x$currentCaptureHeight, экран ${realW}x$realH, поворот ${rotation}°."
+            )
+        } catch (ex: Throwable) {
+            reportCaptureFailure("Ошибка запуска VirtualDisplay: ${ex.javaClass.simpleName}: ${ex.message}")
+        }
     }
 
     private fun reconfigureVirtualDisplay(rawWidth: Int, rawHeight: Int) {
         val projection = mediaProjection ?: return
         val handler = captureHandler ?: return
 
-        val (targetW, targetH) = computeScaledSize(rawWidth, rawHeight, MAX_LONG_EDGE_PX)
-        val densityDpi = resources.displayMetrics.densityDpi
+        val safeRawW = rawWidth.coerceAtLeast(1)
+        val safeRawH = rawHeight.coerceAtLeast(1)
+        lastRawWidth = safeRawW
+        lastRawHeight = safeRawH
+
+        val (targetW, targetH) = computeScaledSize(safeRawW, safeRawH, MAX_LONG_EDGE_PX)
+        val densityDpi = resources.displayMetrics.densityDpi.coerceAtLeast(1)
 
         val oldReader = imageReader
         val reader = ImageReader.newInstance(targetW, targetH, PixelFormat.RGBA_8888, 2)
-        reader.setOnImageAvailableListener({ ir -> processImage(ir, rawWidth, rawHeight) }, handler)
+        reader.setOnImageAvailableListener({ ir -> processImage(ir, safeRawW, safeRawH) }, handler)
         imageReader = reader
         currentCaptureWidth = targetW
         currentCaptureHeight = targetH
@@ -187,31 +250,54 @@ class MediaProjectionCaptureService : Service() {
             )
         }
         oldReader?.close()
+
+        val app = application as BRAutopilotApp
+        app.frameBuffer.updateMetrics(safeRawW, safeRawH, getDisplayRotationDegrees())
     }
 
     private fun processImage(reader: ImageReader, rawWidth: Int, rawHeight: Int) {
         val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
+        var rawBitmap: Bitmap? = null
+        var finalBitmap: Bitmap? = null
         try {
             val now = System.currentTimeMillis()
-            if (now - lastEncodedAtMs < MIN_CAPTURE_INTERVAL_MS) return
+            if (lastEncodedAtMs > 0L && now - lastEncodedAtMs < MIN_CAPTURE_INTERVAL_MS) return
 
             val plane = image.planes.firstOrNull() ?: return
             val buffer = plane.buffer
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
-            if (pixelStride <= 0 || image.width <= 0 || image.height <= 0) return
+            val width = image.width
+            val height = image.height
+            if (pixelStride <= 0 || width <= 0 || height <= 0) return
 
             buffer.rewind()
-            val rowPadding = (rowStride - pixelStride * image.width).coerceAtLeast(0)
+            val rowPadding = (rowStride - pixelStride * width).coerceAtLeast(0)
+            val bitmapWidth = width + rowPadding / pixelStride
+            val requiredBytes = bitmapWidth * height * pixelStride
 
-            val bitmapWidth = image.width + rowPadding / pixelStride
-            val rawBitmap = Bitmap.createBitmap(bitmapWidth, image.height, Bitmap.Config.ARGB_8888)
-            rawBitmap.copyPixelsFromBuffer(buffer)
-
-            val finalBitmap = if (bitmapWidth != image.width) {
-                Bitmap.createBitmap(rawBitmap, 0, 0, image.width, image.height).also {
-                    rawBitmap.recycle()
+            rawBitmap = if (buffer.remaining() >= requiredBytes && rowPadding % pixelStride == 0) {
+                Bitmap.createBitmap(bitmapWidth, height, Bitmap.Config.ARGB_8888).also {
+                    it.copyPixelsFromBuffer(buffer)
                 }
+            } else {
+                // Safe row-by-row copy for OEM/MediaTek buffers with unusual stride alignment.
+                val packed = ByteArray(width * height * pixelStride)
+                val rowBytes = width * pixelStride
+                for (row in 0 until height) {
+                    val srcPos = row * rowStride
+                    if (srcPos + rowBytes <= buffer.limit()) {
+                        buffer.position(srcPos)
+                        buffer.get(packed, row * rowBytes, rowBytes)
+                    }
+                }
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                    it.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(packed))
+                }
+            }
+
+            finalBitmap = if (rawBitmap.width != width || rawBitmap.height != height) {
+                Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
             } else {
                 rawBitmap
             }
@@ -220,7 +306,6 @@ class MediaProjectionCaptureService : Service() {
                 finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                 out.toByteArray()
             }
-            finalBitmap.recycle()
 
             val hash = sha256Hex(jpegBytes)
             val app = application as BRAutopilotApp
@@ -229,8 +314,8 @@ class MediaProjectionCaptureService : Service() {
             app.frameBuffer.publishFrame(
                 ScreenFrame(
                     frameId = frameCounter.getAndIncrement(),
-                    width = image.width,
-                    height = image.height,
+                    width = width,
+                    height = height,
                     rotationDegrees = rotation,
                     capturedAtMs = now,
                     jpegBytes = jpegBytes,
@@ -240,15 +325,33 @@ class MediaProjectionCaptureService : Service() {
             lastEncodedAtMs = now
         } catch (ex: Throwable) {
             val app = application as BRAutopilotApp
-            app.logger.error("MediaProjection", "Ошибка обработки кадра: ${ex.message}")
+            val msg = "Ошибка обработки кадра: ${ex.javaClass.simpleName}: ${ex.message}"
+            app.frameBuffer.setError(msg)
+            app.logger.error("MediaProjection", msg)
         } finally {
-            image.close()
+            if (finalBitmap != null && finalBitmap !== rawBitmap) {
+                runCatching { finalBitmap.recycle() }
+            }
+            runCatching { rawBitmap?.recycle() }
+            runCatching { image.close() }
+        }
+    }
+
+    private fun reportCaptureFailure(message: String, stopService: Boolean = true) {
+        val app = application as BRAutopilotApp
+        app.frameBuffer.setError(message)
+        app.frameBuffer.setCaptureActive(false)
+        app.logger.error("MediaProjection", message)
+        if (stopService) {
+            stopCaptureInternal()
+            stopSelf()
         }
     }
 
     private fun stopCaptureInternal() {
         val app = application as BRAutopilotApp
         app.frameBuffer.setCaptureActive(false)
+        runCatching { displayManager?.unregisterDisplayListener(displayListener) }
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.close() }
@@ -261,6 +364,7 @@ class MediaProjectionCaptureService : Service() {
         runCatching { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
+        lastEncodedAtMs = 0L
     }
 
     override fun onDestroy() {
@@ -280,13 +384,12 @@ class MediaProjectionCaptureService : Service() {
     }
 
     private fun getDisplayRotationDegrees(): Int {
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        @Suppress("DEPRECATION")
-        val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.rotation ?: Surface.ROTATION_0
-        } else {
-            wm.defaultDisplay.rotation
-        }
+        // IMPORTANT: Inside a non-visual Service on Android 11–15, calling Service.display throws
+        // UnsupportedOperationException! Always query DisplayManager for DEFAULT_DISPLAY instead.
+        val rotation = runCatching {
+            displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        }.getOrNull() ?: Surface.ROTATION_0
+
         return when (rotation) {
             Surface.ROTATION_90 -> 90
             Surface.ROTATION_180 -> 180
@@ -311,7 +414,7 @@ class MediaProjectionCaptureService : Service() {
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
+            val manager = getSystemService(NotificationManager::class.java) ?: return
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.notification_channel_name),
@@ -328,7 +431,9 @@ class MediaProjectionCaptureService : Service() {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -346,6 +451,7 @@ class MediaProjectionCaptureService : Service() {
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
             .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openIntent)
             .addAction(0, getString(R.string.action_emergency_stop), emergencyIntent)
             .build()

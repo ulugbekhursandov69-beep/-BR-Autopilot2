@@ -1,6 +1,12 @@
 package com.brautopilot.app
 
 import android.app.Application
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.view.Display
+import android.view.Surface
+import android.view.WindowManager
 import com.brautopilot.app.core.logging.ActionLogger
 import com.brautopilot.app.core.rules.FileRuleStorage
 import com.brautopilot.app.core.rules.GameRuleRepository
@@ -44,13 +50,17 @@ class BRAutopilotApp : Application() {
         super.onCreate()
         logger = ActionLogger(timeProvider)
         tokenManager = TokenManager(KeystoreSecretStore(this))
-        tokenManager.getOrCreateApiToken()
+        runCatching { tokenManager.getOrCreateApiToken() }
+            .onFailure { ex ->
+                logger.error("Security", "Ошибка инициализации Android Keystore: ${ex.javaClass.simpleName}: ${ex.message}")
+            }
         safetyGuard = SafetyGuard(timeProvider = timeProvider)
         ruleRepository = GameRuleRepository(
             storage = FileRuleStorage(File(filesDir, "verified_rules.json")),
             timeProvider = timeProvider
         )
         frameBuffer = ScreenFrameBuffer()
+        refreshDisplayMetrics()
         gestureExecutor = AndroidGestureExecutor()
         loopController = AutonomousLoopController(
             gestureExecutor = gestureExecutor,
@@ -68,6 +78,31 @@ class BRAutopilotApp : Application() {
             timeProvider = timeProvider
         )
         logger.info("App", "BR Autopilot инициализирован. Ожидание разрешений пользователя.")
+    }
+
+    /**
+     * Populates real device screen metrics immediately (even before MediaProjection starts)
+     * so the UI does not show 0x0.
+     */
+    fun refreshDisplayMetrics() {
+        runCatching {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val (width, height) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bounds = wm.maximumWindowMetrics.bounds
+                bounds.width() to bounds.height()
+            } else {
+                val dm = resources.displayMetrics
+                dm.widthPixels to dm.heightPixels
+            }
+            val displayManager = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val rotation = when (displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation) {
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+            frameBuffer.updateMetrics(width, height, rotation)
+        }
     }
 
     fun triggerEmergencyStop(reason: String) {

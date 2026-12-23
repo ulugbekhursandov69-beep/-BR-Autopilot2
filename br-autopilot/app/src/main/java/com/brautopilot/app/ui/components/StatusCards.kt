@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.brautopilot.app.core.model.PendingConfirmation
@@ -35,6 +36,9 @@ fun OverviewTab(
     onOpenBatterySettings: () -> Unit,
     onOpenNotifications: () -> Unit,
     onToggleLocalServer: () -> Unit,
+    onRunDiagnostics: () -> Unit,
+    onTestBackGesture: () -> Unit,
+    onDismissBanner: () -> Unit,
     onEmergencyStop: () -> Unit,
     onResetEmergencyStop: () -> Unit,
     onApprovePending: () -> Unit,
@@ -44,6 +48,47 @@ fun OverviewTab(
     val isEmergency = status?.emergencyStopped == true
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Persistent Error Banner (never missed like a brief Snackbar)
+        state.lastError?.let { errorText ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF3F1D1D)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Ошибка подсистемы",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = DangerRed,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(text = errorText, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onDismissBanner) {
+                        Text("Скрыть")
+                    }
+                }
+            }
+        }
+
+        // Diagnostic Summary Banner
+        state.diagnosticSummary?.let { summary ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF172554)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Результат диагностики",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(text = summary, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onDismissBanner) {
+                        Text("Закрыть")
+                    }
+                }
+            }
+        }
+
         // Emergency Stop Control Card
         Card(
             colors = CardDefaults.cardColors(containerColor = BgSurface),
@@ -101,8 +146,21 @@ fun OverviewTab(
                 Text("Состояние подсистем", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
                 StatusRow("Захват экрана (MediaProjection)", state.captureActive)
-                StatusRow("Жесты (AccessibilityService)", state.accessibilityConnected)
+                StatusLabelRow(
+                    label = "Жесты (AccessibilityService)",
+                    value = when {
+                        state.accessibilityConnected -> "АКТИВЕН"
+                        state.accessibilityEnabledInSettings -> "ВКЛ В НАСТР. (ПЕРЕЗАПУСТИТЕ)"
+                        else -> "ВЫКЛ"
+                    },
+                    color = when {
+                        state.accessibilityConnected -> AccentGreen
+                        state.accessibilityEnabledInSettings -> WarningAmber
+                        else -> DangerRed
+                    }
+                )
                 StatusRow("Локальный API (127.0.0.1:8765)", state.localServerRunning)
+                StatusRow("Уведомления (Android 13–15)", state.notificationsGranted)
                 Text(
                     text = "Экран: ${status?.screenWidth ?: 0}×${status?.screenHeight ?: 0} • Поворот: ${status?.rotationDegrees ?: 0}° • Кадр #${status?.lastFrameId ?: 0}",
                     style = MaterialTheme.typography.bodySmall,
@@ -126,6 +184,15 @@ fun OverviewTab(
                     }
                     OutlinedButton(onClick = onOpenAccessibility, modifier = Modifier.weight(1f)) {
                         Text("Жесты (Настр.)")
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onRunDiagnostics, modifier = Modifier.weight(1f)) {
+                        Text("Диагностика")
+                    }
+                    OutlinedButton(onClick = onTestBackGesture, modifier = Modifier.weight(1f)) {
+                        Text("Тест Назад")
                     }
                 }
 
@@ -207,15 +274,24 @@ private fun PendingConfirmationCard(
 
 @Composable
 private fun StatusRow(label: String, active: Boolean) {
+    StatusLabelRow(
+        label = label,
+        value = if (active) "АКТИВЕН" else "ВЫКЛ",
+        color = if (active) AccentGreen else DangerRed
+    )
+}
+
+@Composable
+private fun StatusLabelRow(label: String, value: String, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(
-            text = if (active) "АКТИВЕН" else "ВЫКЛ",
+            text = value,
             style = MaterialTheme.typography.labelMedium,
-            color = if (active) AccentGreen else DangerRed,
+            color = color,
             fontWeight = FontWeight.Bold
         )
     }

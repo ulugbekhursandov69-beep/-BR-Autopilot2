@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 interface ScreenCaptureProvider {
     val isCaptureActive: StateFlow<Boolean>
     val latestFrame: StateFlow<ScreenFrame?>
+    val lastError: StateFlow<String?>
     fun getLatestFrame(): ScreenFrame?
     fun getScreenMetrics(): Triple<Int, Int, Int> // width, height, rotationDegrees
 }
@@ -22,6 +23,9 @@ class ScreenFrameBuffer : ScreenCaptureProvider {
     private val _latestFrame = MutableStateFlow<ScreenFrame?>(null)
     override val latestFrame: StateFlow<ScreenFrame?> = _latestFrame.asStateFlow()
 
+    private val _lastError = MutableStateFlow<String?>(null)
+    override val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
     @Volatile
     private var screenWidth: Int = 0
 
@@ -33,18 +37,30 @@ class ScreenFrameBuffer : ScreenCaptureProvider {
 
     fun setCaptureActive(active: Boolean) {
         _isCaptureActive.value = active
+        if (active) {
+            _lastError.value = null
+        }
+    }
+
+    fun setError(message: String?) {
+        _lastError.value = message
     }
 
     fun updateMetrics(width: Int, height: Int, rotationDeg: Int) {
-        screenWidth = width
-        screenHeight = height
+        if (width > 0 && height > 0) {
+            screenWidth = width
+            screenHeight = height
+        }
         rotationDegrees = rotationDeg
     }
 
     fun publishFrame(frame: ScreenFrame) {
-        screenWidth = frame.width
-        screenHeight = frame.height
+        if (frame.width > 0 && frame.height > 0 && screenWidth == 0) {
+            screenWidth = frame.width
+            screenHeight = frame.height
+        }
         rotationDegrees = frame.rotationDegrees
+        _lastError.value = null
         _latestFrame.value = frame
     }
 
@@ -56,5 +72,6 @@ class ScreenFrameBuffer : ScreenCaptureProvider {
     fun clear() {
         _latestFrame.value = null
         _isCaptureActive.value = false
+        _lastError.value = null
     }
 }

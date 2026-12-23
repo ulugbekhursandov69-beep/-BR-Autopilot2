@@ -1,7 +1,11 @@
 package com.brautopilot.app.ui
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.brautopilot.app.BRAutopilotApp
@@ -16,11 +20,13 @@ import com.brautopilot.app.service.accessibility.AutopilotAccessibilityService
 import com.brautopilot.app.service.capture.MediaProjectionCaptureService
 import com.brautopilot.app.util.DeviceCompatInfo
 import com.brautopilot.app.util.DeviceCompatibility
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class AutopilotUiState(
@@ -36,6 +42,10 @@ data class AutopilotUiState(
     val localServerRunning: Boolean = false,
     val captureActive: Boolean = false,
     val accessibilityConnected: Boolean = false,
+    val accessibilityEnabledInSettings: Boolean = false,
+    val notificationsGranted: Boolean = true,
+    val lastError: String? = null,
+    val diagnosticSummary: String? = null,
     val deviceCompat: DeviceCompatInfo? = null,
     val uiMessage: String? = null
 )
@@ -52,17 +62,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun refreshStaticState() {
+        app.refreshDisplayMetrics()
         val compat = DeviceCompatibility.inspect(app)
+        val notifGranted = isNotificationPermissionGranted()
+        val accEnabled = AutopilotAccessibilityService.isEnabledInSettings(app)
         _uiState.value = _uiState.value.copy(
-            apiToken = app.tokenManager.getOrCreateApiToken(),
-            relayUrl = app.tokenManager.getRelayUrl(),
-            relayToken = app.tokenManager.getRelayToken(),
-            deviceCompat = compat
+            apiToken = runCatching { app.tokenManager.getOrCreateApiToken() }.getOrDefault(""),
+            relayUrl = runCatching { app.tokenManager.getRelayUrl() }.getOrDefault(""),
+            relayToken = runCatching { app.tokenManager.getRelayToken() }.getOrDefault(""),
+            deviceCompat = compat,
+            notificationsGranted = notifGranted,
+            accessibilityEnabledInSettings = accEnabled,
+            status = app.loopController.buildStatusSnapshot()
         )
     }
 
     fun refreshDeviceCompat() {
-        _uiState.value = _uiState.value.copy(deviceCompat = DeviceCompatibility.inspect(app))
+        app.refreshDisplayMetrics()
+        _uiState.value = _uiState.value.copy(
+            deviceCompat = DeviceCompatibility.inspect(app),
+            notificationsGranted = isNotificationPermissionGranted(),
+            accessibilityEnabledInSettings = AutopilotAccessibilityService.isEnabledInSettings(app),
+            status = app.loopController.buildStatusSnapshot()
+        )
     }
 
     private fun observeStreams() {
@@ -83,12 +105,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             app.frameBuffer.isCaptureActive.collect { active ->
-                _uiState.value = _uiState.value.copy(captureActive = active)
+                _uiState.value = _uiState.value.copy(
+                    captureActive = active,
+                    status = app.loopController.buildStatusSnapshot()
+                )
+            }
+        }
+        viewModelScope.launch {
+            app.frameBuffer.latestFrame.collect {
+                _uiState.value = _uiState.value.copy(
+                    status = app.loopController.buildStatusSnapshot()
+                )
+            }
+        }
+        viewModelScope.launch {
+            app.frameBuffer.lastError.collect { err ->
+                if (!err.isNullOrBlank()) {
+                    _uiState.value = _uiState.value.copy(lastError = err)
+                }
             }
         }
         viewModelScope.launch {
             AutopilotAccessibilityService.connected.collect { connected ->
-                _uiState.value = _uiState.value.copy(accessibilityConnected = connected)
+                _uiState.value = _uiState.value.copy(
+                    accessibilityConnected = connected,
+                    accessibilityEnabledInSettings = AutopilotAccessibilityService.isEnabledInSettings(app),
+                    status = app.loopController.buildStatusSnapshot()
+                )
             }
         }
         viewModelScope.launch {
@@ -100,7 +143,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (true) {
                 _uiState.value = _uiState.value.copy(
                     status = app.loopController.buildStatusSnapshot(),
-                    localServerRunning = app.networkBridge.localServer.isRunning
+                    localServerRunning = app.networkBridge.localServer.isRunning,
+                    accessibilityEnabledInSettings = AutopilotAccessibilityService.isEnabledInSettings(app)
                 )
                 delay(1000L)
             }
@@ -108,26 +152,130 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onMediaProjectionGranted(resultCode: Int, data: Intent) {
-        val intent = MediaProjectionCaptureService.createStartIntent(app, resultCode, data)
-        app.startForegroundService(intent)
+        _uiState.value = _uiState.value.copy(lastError = null)
+        app.logger.info("MediaProjection", "Разрешение получено, запуск foreground service...")
+        runCatching {
+            val intent = MediaProjectionCaptureService.createStartIntent(app, resultCode, data)
+            ContextCompat.startForegroundService(app, intent)
+        }.onSuccess {
+            setMessage("Разрешение получено. Запуск захвата экрана...")
+        }.onFailure { ex ->
+            reportCaptureError("Не удалось запустить сервис захвата: ${ex.javaClass.simpleName}: ${ex.message}")
+        }
     }
 
     fun stopCapture() {
-        app.startService(MediaProjectionCaptureService.createStopIntent(app))
+        runCatching {
+            app.startService(MediaProjectionCaptureService.createStopIntent(app))
+        }.onFailure { ex ->
+            app.logger.warn("MediaProjection", "Остановка сервиса: ${ex.message}")
+        }
+        app.frameBuffer.setCaptureActive(false)
+        setMessage("Захват экрана остановлен.")
+    }
+
+    fun reportCaptureError(message: String) {
+        app.frameBuffer.setError(message)
+        app.logger.error("MediaProjection", message)
+        _uiState.value = _uiState.value.copy(
+            lastError = message,
+            uiMessage = message
+        )
+    }
+
+    fun logCaptureInfo(message: String) {
+        app.logger.info("MediaProjection", message)
     }
 
     fun toggleLocalServer() {
-        if (app.networkBridge.localServer.isRunning) {
-            app.networkBridge.stopLocalServer()
-            setMessage("Локальный API остановлен.")
-        } else {
-            val res = app.networkBridge.startLocalServer()
-            setMessage(
-                if (res.isSuccess) "Локальный API запущен на 127.0.0.1:8765."
-                else "Ошибка запуска API: ${res.exceptionOrNull()?.message}"
-            )
+        viewModelScope.launch {
+            val running = app.networkBridge.localServer.isRunning
+            if (running) {
+                withContext(Dispatchers.IO) {
+                    app.networkBridge.stopLocalServer()
+                }
+                _uiState.value = _uiState.value.copy(
+                    localServerRunning = false,
+                    diagnosticSummary = "Локальный API остановлен."
+                )
+                setMessage("Локальный API остановлен.")
+            } else {
+                val res = withContext(Dispatchers.IO) {
+                    app.networkBridge.startLocalServer()
+                }
+                val isNowRunning = app.networkBridge.localServer.isRunning
+                val err = res.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                _uiState.value = _uiState.value.copy(
+                    localServerRunning = isNowRunning,
+                    lastError = if (res.isFailure) "Ошибка локального API: $err" else null,
+                    diagnosticSummary = if (res.isSuccess) "Локальный API работает на http://127.0.0.1:8765" else null
+                )
+                setMessage(
+                    if (res.isSuccess) "Локальный API запущен на 127.0.0.1:8765."
+                    else "Ошибка запуска API: $err"
+                )
+            }
         }
-        _uiState.value = _uiState.value.copy(localServerRunning = app.networkBridge.localServer.isRunning)
+    }
+
+    fun runDiagnostics() {
+        refreshDeviceCompat()
+        val s = app.loopController.buildStatusSnapshot()
+        val notifOk = isNotificationPermissionGranted()
+        val accEnabled = AutopilotAccessibilityService.isEnabledInSettings(app)
+        val lines = buildList {
+            add("Экран: ${s.screenWidth}×${s.screenHeight}, поворот ${s.rotationDegrees}°, кадр #${s.lastFrameId}")
+            add("MediaProjection: ${if (s.captureActive) "АКТИВЕН" else "ВЫКЛ"}")
+            add(
+                "Accessibility: " + when {
+                    s.accessibilityConnected -> "АКТИВЕН"
+                    accEnabled -> "ВКЛ в настройках, но НЕ подключён системой"
+                    else -> "ВЫКЛ"
+                }
+            )
+            add("Локальный API: ${if (s.localServerRunning) "АКТИВЕН (127.0.0.1:8765)" else "ВЫКЛ"}")
+            add("Уведомления: ${if (notifOk) "РАЗРЕШЕНЫ" else "НЕТ РАЗРЕШЕНИЯ"}")
+            add("Оптимизация батареи отключена: ${if (_uiState.value.deviceCompat?.isIgnoringBatteryOptimizations == true) "ДА" else "НЕТ"}")
+            val err = app.frameBuffer.lastError.value
+            if (!err.isNullOrBlank()) add("Последняя ошибка захвата: $err")
+        }
+        val report = lines.joinToString("\n")
+        app.logger.info("Diagnostics", report.replace("\n", " | "))
+        _uiState.value = _uiState.value.copy(
+            diagnosticSummary = report,
+            uiMessage = "Диагностика подсистем выполнена."
+        )
+    }
+
+    fun testBackGesture() {
+        viewModelScope.launch {
+            if (!app.gestureExecutor.isConnected()) {
+                val enabled = AutopilotAccessibilityService.isEnabledInSettings(app)
+                val msg = if (enabled) {
+                    "Сервис включён в настройках, но Android/HiOS ещё не подключил его. Отключите и снова включите BR Autopilot Gestures."
+                } else {
+                    "AccessibilityService выключен. Нажмите «Жесты (Настр.)» и включите BR Autopilot Gestures."
+                }
+                app.logger.warn("GestureTest", msg)
+                _uiState.value = _uiState.value.copy(lastError = msg, uiMessage = msg)
+                return@launch
+            }
+            val result = app.gestureExecutor.pressBack()
+            if (result.isSuccess) {
+                val msg = "Тест кнопки «Назад» выполнен успешно."
+                app.logger.info("GestureTest", msg)
+                _uiState.value = _uiState.value.copy(diagnosticSummary = msg, lastError = null, uiMessage = msg)
+            } else {
+                val msg = "Ошибка теста «Назад»: ${result.exceptionOrNull()?.message}"
+                app.logger.error("GestureTest", msg)
+                _uiState.value = _uiState.value.copy(lastError = msg, uiMessage = msg)
+            }
+        }
+    }
+
+    fun dismissBanner() {
+        app.frameBuffer.setError(null)
+        _uiState.value = _uiState.value.copy(lastError = null, diagnosticSummary = null)
     }
 
     fun connectRelay(url: String, token: String) {
@@ -148,7 +296,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rotateApiToken() {
-        val rotated = app.tokenManager.rotateApiToken()
+        val rotated = runCatching { app.tokenManager.rotateApiToken() }.getOrElse { ex ->
+            setMessage("Ошибка перевыпуска токена: ${ex.message}")
+            return
+        }
         _uiState.value = _uiState.value.copy(apiToken = rotated)
         app.logger.info("Security", "API-токен перевыпущен и сохранён в Android Keystore.")
         setMessage("Новый API-токен создан.")
@@ -235,6 +386,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun maskedToken(): String = app.tokenManager.maskToken(_uiState.value.apiToken)
+
+    private fun isNotificationPermissionGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                app,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
 
     private fun setMessage(message: String) {
         _uiState.value = _uiState.value.copy(uiMessage = message)

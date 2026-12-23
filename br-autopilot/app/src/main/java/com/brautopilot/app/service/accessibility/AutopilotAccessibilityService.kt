@@ -2,9 +2,14 @@ package com.brautopilot.app.service.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Path
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.TextUtils
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import com.brautopilot.app.BRAutopilotApp
@@ -21,6 +26,7 @@ import kotlin.coroutines.resume
  * Activated explicitly by the user in Android Accessibility settings.
  */
 class AutopilotAccessibilityService : AccessibilityService() {
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -76,21 +82,29 @@ class AutopilotAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         return suspendCancellableCoroutine { continuation ->
-            val dispatched = dispatchGesture(
-                gesture,
-                object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription?) {
-                        if (continuation.isActive) continuation.resume(Result.success(Unit))
-                    }
-
-                    override fun onCancelled(gestureDescription: GestureDescription?) {
-                        if (continuation.isActive) {
-                            continuation.resume(Result.failure(IllegalStateException("Жест отменён системой")))
+            val dispatched = runCatching {
+                dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (continuation.isActive) continuation.resume(Result.success(Unit))
                         }
-                    }
-                },
-                null
-            )
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (continuation.isActive) {
+                                continuation.resume(Result.failure(IllegalStateException("Жест отменён системой")))
+                            }
+                        }
+                    },
+                    mainHandler
+                )
+            }.getOrElse { ex ->
+                if (continuation.isActive) {
+                    continuation.resume(Result.failure(ex))
+                }
+                return@suspendCancellableCoroutine
+            }
+
             if (!dispatched && continuation.isActive) {
                 continuation.resume(Result.failure(IllegalStateException("Не удалось отправить жест в AccessibilityService")))
             }
@@ -105,6 +119,28 @@ class AutopilotAccessibilityService : AccessibilityService() {
         val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
         fun getInstance(): AutopilotAccessibilityService? = instance
+
+        /**
+         * Distinguishes "enabled in Android Settings" from "actually bound and running".
+         * Helpful on TECNO / HiOS where battery optimization can delay or kill service binding.
+         */
+        fun isEnabledInSettings(context: Context): Boolean {
+            val expectedComponent = ComponentName(context, AutopilotAccessibilityService::class.java)
+            val enabledServices = runCatching {
+                Settings.Secure.getString(
+                    context.contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                )
+            }.getOrNull() ?: return false
+
+            val splitter = TextUtils.SimpleStringSplitter(':')
+            splitter.setString(enabledServices)
+            while (splitter.hasNext()) {
+                val component = ComponentName.unflattenFromString(splitter.next())
+                if (component == expectedComponent) return true
+            }
+            return false
+        }
     }
 }
 
