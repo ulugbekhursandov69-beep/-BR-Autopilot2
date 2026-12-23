@@ -99,42 +99,50 @@ class LocalModelManager(private val filesDir: File) {
         }
         _status.value = ModelDownloadStatus(profile, ModelState.DOWNLOADING, downloaded, profile.sizeBytes, "Загрузка ${profile.title}…")
 
-        val connection = (URL(profile.downloadUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 60_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "BR-Autopilot-LocalAI/3.0")
-            if (downloaded > 0L) setRequestProperty("Range", "bytes=$downloaded-")
-        }
         try {
-            val code = connection.responseCode
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                throw IllegalStateException("Сервер модели вернул HTTP $code.")
+            val connection = (URL(profile.downloadUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "BR-Autopilot-LocalAI/3.0")
+                if (downloaded > 0L) setRequestProperty("Range", "bytes=$downloaded-")
             }
-            val append = code == HttpURLConnection.HTTP_PARTIAL && downloaded > 0L
-            if (!append) downloaded = 0L
-            FileOutputStream(partial, append).use { output ->
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
-                    var lastPublish = downloaded
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        downloaded += count
-                        if (downloaded - lastPublish >= 1_048_576L) {
-                            _status.value = ModelDownloadStatus(
-                                profile, ModelState.DOWNLOADING, downloaded, profile.sizeBytes,
-                                "Загружено ${downloaded / 1_048_576} / ${profile.sizeBytes / 1_048_576} МБ"
-                            )
-                            lastPublish = downloaded
-                        }
-                    }
-                    output.fd.sync()
+            try {
+                val code = connection.responseCode
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    throw IllegalStateException("Сервер модели вернул HTTP $code.")
                 }
+                val append = code == HttpURLConnection.HTTP_PARTIAL && downloaded > 0L
+                if (!append) downloaded = 0L
+                FileOutputStream(partial, append).use { output ->
+                    connection.inputStream.use { input ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
+                        var lastPublish = downloaded
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            if (downloaded - lastPublish >= 1_048_576L) {
+                                _status.value = ModelDownloadStatus(
+                                    profile, ModelState.DOWNLOADING, downloaded, profile.sizeBytes,
+                                    "Загружено ${downloaded / 1_048_576} / ${profile.sizeBytes / 1_048_576} МБ"
+                                )
+                                lastPublish = downloaded
+                            }
+                        }
+                        output.fd.sync()
+                    }
+                }
+            } finally {
+                connection.disconnect()
             }
-        } finally {
-            connection.disconnect()
+        } catch (error: Throwable) {
+            _status.value = ModelDownloadStatus(
+                profile, ModelState.FAILED, partial.length(), profile.sizeBytes,
+                "Загрузка прервана: ${error.message ?: error.javaClass.simpleName}. Можно продолжить."
+            )
+            throw error
         }
 
         if (partial.length() != profile.sizeBytes) {
