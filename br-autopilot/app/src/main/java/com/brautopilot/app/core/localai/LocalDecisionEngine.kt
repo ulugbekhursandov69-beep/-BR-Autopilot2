@@ -27,7 +27,8 @@ class LocalDecisionEngine {
         previousFeedback: String?,
         recentExperience: List<String>,
         ocrText: String,
-        step: Int
+        step: Int,
+        verifiedRules: List<String> = emptyList()
     ): String = """
 Ты — локальный игровой помощник для Black Russia. Анализируй только видимые факты на изображении.
 Не выдумывай координаты, кнопки, цены, задания, маршруты или состояние игры.
@@ -37,6 +38,7 @@ class LocalDecisionEngine {
 Шаг: $step
 Результат предыдущего действия: ${previousFeedback ?: "нет"}
 Последний опыт: ${recentExperience.joinToString(" | ").ifBlank { "нет" }}
+Проверенные игровые правила: ${verifiedRules.joinToString(" | ").ifBlank { "нет; не выдумывай механики" }}
 OCR русский/английский (может содержать ошибки): ${ocrText.ifBlank { "текст не распознан" }}
 Разрешены команды: tap, swipe, hold, drag, back, wait. Не используй покупки, донаты,
 удаление имущества, азартные игры, чат, сделки, ввод паролей или подтверждение платежей.
