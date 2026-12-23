@@ -318,11 +318,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 setMessage("Подготовка ${profile.title}. Первый запуск скачает ${profile.sizeBytes / 1_048_576} МБ.")
-                val modelFile = app.localModelManager.ensureModel()
-                val beforeInference = app.deviceLoadMonitor.snapshot()
-                if (beforeInference.availableRamBytes < minimumRamBytes || beforeInference.lowMemory) {
+                var modelFile = app.localModelManager.ensureModel()
+                var beforeInference = app.deviceLoadMonitor.snapshot()
+                if (profile == LocalModelProfile.QWEN2_VL_2B &&
+                    (beforeInference.availableRamBytes < qwenMinimumRamBytes || beforeInference.lowMemory)
+                ) {
+                    app.localModelManager.selectProfile(LocalModelProfile.SMOLVLM2_500M).getOrThrow()
+                    profile = LocalModelProfile.SMOLVLM2_500M
+                    setMessage("После загрузки Qwen осталось мало RAM. Переключаюсь на SmolVLM2-500M.")
+                    modelFile = app.localModelManager.ensureModel()
+                    beforeInference = app.deviceLoadMonitor.snapshot()
+                }
+                val activeMinimumRamBytes = if (profile == LocalModelProfile.QWEN2_VL_2B) {
+                    qwenMinimumRamBytes
+                } else {
+                    1_500L * 1024L * 1024L
+                }
+                if (beforeInference.availableRamBytes < activeMinimumRamBytes || beforeInference.lowMemory) {
                     throw IllegalStateException(
-                        "Модель скачана, но запуск отложен: свободной RAM осталось ${beforeInference.availableRamBytes / 1_048_576} МБ. Закрой приложения и повтори запуск."
+                        "Запуск отложен: свободной RAM осталось ${beforeInference.availableRamBytes / 1_048_576} МБ; для ${profile.title} требуется ориентировочно ${activeMinimumRamBytes / 1_048_576} МБ."
                     )
                 }
                 app.localVisionEngine.initialize(modelFile)
