@@ -26,10 +26,9 @@
 Разверните простой бэкенд (например, на Render / Railway / Fly.io / своём VPS за Nginx с Let's Encrypt), который:
 1. Принимает WebSocket-соединение от телефона на `wss://your-domain.com/device` и проверяет `Authorization: Bearer <RELAY_TOKEN>`.
 2. Хранит последний `status` и отвечает на запросы ИИ:
-   - `GET /ai/status` → отправляет `{"type":"get_status"}` в WebSocket и возвращает ответ.
-   - `GET /ai/screen` → отправляет `{"type":"get_screen"}` в WebSocket и возвращает JPEG/Base64.
-   - `POST /ai/command` → пробрасывает `AgentCommand` в WebSocket и ждёт `RelayEnvelope.result` с тем же `commandId`.
-3. Требует отдельный секретный ключ `AI_BRIDGE_TOKEN` для обращений со стороны ИИ/скрипта.
+   - Встроенные маршруты Backend: `GET /api/relay/status` и `POST /api/relay/command`.
+   - Backend требует отдельный секрет `RELAY_API_TOKEN` от доверенного управляющего клиента; Android использует другой `RELAY_TOKEN` для WSS.
+3. Не открывайте управляющий API без TLS и не передавайте токены в клиентский APK.
 
 ### 2. Настройте BR Autopilot на телефоне
 1. Откройте вкладку **Связь**.
