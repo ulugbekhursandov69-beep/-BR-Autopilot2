@@ -32,6 +32,7 @@ import com.brautopilot.app.core.rules.VerifiedAnchor
 import com.brautopilot.app.core.settings.AppSettings
 import com.brautopilot.app.service.accessibility.AutopilotAccessibilityService
 import com.brautopilot.app.service.capture.MediaProjectionCaptureService
+import com.brautopilot.app.service.loop.LocalAgentStatus
 import com.brautopilot.app.util.DeviceCompatInfo
 import com.brautopilot.app.util.DeviceCompatibility
 import kotlinx.coroutines.Dispatchers
