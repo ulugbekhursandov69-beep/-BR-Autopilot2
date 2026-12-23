@@ -32,6 +32,8 @@ data class LocalAgentStatus(
     val lastInferenceMs: Long = 0L,
     val averageInferenceMs: Long = 0L,
     val availableRamMb: Long = 0L,
+    val processRamMb: Long = 0L,
+    val cpuUsagePercent: Float = 0f,
     val thermalStatus: Int = 0,
     val experiences: Long = 0L,
     val successfulExperiences: Long = 0L
@@ -84,7 +86,9 @@ class LocalAutonomousAgent(
                     val load = loadMonitor.snapshot()
                     _status.value = _status.value.copy(
                         availableRamMb = load.availableRamBytes / (1024L * 1024L),
-                        thermalStatus = load.thermalStatus
+                        thermalStatus = load.thermalStatus,
+                        processRamMb = load.processRamMb,
+                        cpuUsagePercent = load.cpuUsagePercent
                     )
                     if (load.shouldPauseInference) {
                         update(phase = "Пауза: высокая нагрузка / нехватка RAM")
