@@ -15,7 +15,8 @@ import com.brautopilot.app.core.localai.DeviceLoadMonitor
 import com.brautopilot.app.core.localai.LocalDecisionEngine
 import com.brautopilot.app.core.localai.LocalExperienceStore
 import com.brautopilot.app.core.localai.LocalModelManager
-import com.brautopilot.app.core.localai.LocalOcrEngine
+import com.brautopilot.app.core.vision.LocalOcrSnapshot
+import com.brautopilot.app.core.vision.LocalScreenVision
 import com.brautopilot.app.core.localai.LocalVisionEngine
 import com.brautopilot.app.core.rules.FileRuleStorage
 import com.brautopilot.app.core.rules.GameRuleRepository
@@ -36,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 class BRAutopilotApp : Application() {
@@ -74,8 +76,9 @@ class BRAutopilotApp : Application() {
         private set
     lateinit var localExperienceStore: LocalExperienceStore
         private set
-    lateinit var localOcrEngine: LocalOcrEngine
+    lateinit var localScreenVision: LocalScreenVision
         private set
+    val latestLocalOcr = MutableStateFlow<LocalOcrSnapshot?>(null)
     lateinit var deviceLoadMonitor: DeviceLoadMonitor
         private set
 
@@ -120,7 +123,7 @@ class BRAutopilotApp : Application() {
         localModelManager = LocalModelManager(filesDir)
         localVisionEngine = LocalVisionEngine(this)
         localExperienceStore = LocalExperienceStore(this)
-        localOcrEngine = LocalOcrEngine()
+        localScreenVision = LocalScreenVision()
         deviceLoadMonitor = DeviceLoadMonitor(this)
         localAgent = LocalAutonomousAgent(
             capture = frameBuffer,
@@ -130,7 +133,7 @@ class BRAutopilotApp : Application() {
             vision = localVisionEngine,
             decisionEngine = LocalDecisionEngine(),
             memory = localExperienceStore,
-            ocr = localOcrEngine,
+            ocr = localScreenVision,
             loadMonitor = deviceLoadMonitor
         )
         networkBridge = NetworkBridgeManager(
@@ -180,7 +183,7 @@ class BRAutopilotApp : Application() {
     override fun onTerminate() {
         localAgent.stop("Завершение приложения")
         loopController.stopAutonomousLoop("Завершение приложения")
-        runCatching { localOcrEngine.close() }
+        runCatching { localScreenVision.close() }
         appScope.launch { runCatching { localVisionEngine.shutdown() } }
         networkBridge.shutdownAll()
         super.onTerminate()
