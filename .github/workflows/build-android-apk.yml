@@ -1,4 +1,4 @@
-name: Build BR AUTOPILOT ULTIMATE (APK + AAB)
+name: Build BR AUTOPILOT ULTIMATE v3.0.0 (APK + AAB)
 
 concurrency:
   group: br-autopilot-${{ github.ref }}
@@ -78,7 +78,7 @@ jobs:
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: Prepare optional release keystore
         env:
@@ -138,7 +138,7 @@ jobs:
       - name: Upload APK and AAB as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BR-AUTOPILOT-ULTIMATE-v2.0.0
+          name: BR-AUTOPILOT-ULTIMATE-v3.0.0
           path: |
             BR-Autopilot-Ultimate-debug.apk
             ${{ env.RELEASE_APK_NAME }}
@@ -152,11 +152,11 @@ jobs:
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
+          tag_name: v3.0.0
           target_commitish: ${{ github.sha }}
-          name: BR AUTOPILOT ULTIMATE v2.0.0
+          name: BR AUTOPILOT ULTIMATE v3.0.0
           body: |
-            BR AUTOPILOT ULTIMATE v2.0.0 — Created by Улугбек Хурсандов (© 2026 SALAM_BRAT GAMES).
+            BR AUTOPILOT ULTIMATE v3.0.0 — Created by Улугбек Хурсандов (© 2026 SALAM_BRAT GAMES).
             Платформа: Android 10–15 (профиль TECNO Spark 40 Pro / HiOS).
             Unit-тесты `testDebugUnitTest` пройдены успешно.
             Подпись release APK/AAB: `${{ env.RELEASE_SIGNED == 'true' && 'подписаны keystore из GitHub Secrets' || 'НЕ подписаны; debug APK подписан debug-ключом' }}`.
@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ steps.publish_release.outcome }}" = "success" ]; then
-            BASE_URL="https://github.com/${{ github.repository }}/releases/download/v2.0.0"
+            BASE_URL="https://github.com/${{ github.repository }}/releases/download/v3.0.0"
             APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-debug.apk"
             RELEASE_APK_URL="${BASE_URL}/${RELEASE_APK_NAME}"
             AAB_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.aab"
