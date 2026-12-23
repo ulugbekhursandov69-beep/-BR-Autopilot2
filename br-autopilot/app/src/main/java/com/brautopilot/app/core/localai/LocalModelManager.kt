@@ -97,6 +97,18 @@ class LocalModelManager(private val filesDir: File) {
             partial.delete()
             downloaded = 0L
         }
+        if (downloaded == profile.sizeBytes && sha256(partial).equals(profile.sha256, ignoreCase = true)) {
+            if (!partial.renameTo(target)) {
+                partial.copyTo(target, overwrite = true)
+                partial.delete()
+            }
+            _status.value = ModelDownloadStatus(profile, ModelState.READY, profile.sizeBytes, profile.sizeBytes, "Загрузка ранее завершилась; SHA-256 проверен.")
+            return@withContext target
+        }
+        if (downloaded == profile.sizeBytes) {
+            partial.delete()
+            downloaded = 0L
+        }
         _status.value = ModelDownloadStatus(profile, ModelState.DOWNLOADING, downloaded, profile.sizeBytes, "Загрузка ${profile.title}…")
 
         try {
