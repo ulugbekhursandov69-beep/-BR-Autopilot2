@@ -177,7 +177,7 @@ class BRAutopilotApp : Application() {
         localAgent.stop("Завершение приложения")
         loopController.stopAutonomousLoop("Завершение приложения")
         runCatching { localOcrEngine.close() }
-        appScope.launch { runCatching { localVisionEngine.close() } }
+        appScope.launch { runCatching { localVisionEngine.shutdown() } }
         networkBridge.shutdownAll()
         super.onTerminate()
     }
