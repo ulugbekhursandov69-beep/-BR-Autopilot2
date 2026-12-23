@@ -161,3 +161,44 @@ test("relay API dispatches a command and returns the correlated device result", 
   assert.equal(body.commandId, command.id);
   assert.equal(body.result.status, "ok");
 });
+
+test("relay rejects commands with out-of-range coordinates before dispatch", async () => {
+  const response = await fetch(`${baseUrl}/api/relay/command`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer br-autopilot-relay-api-test-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ type: "tap", x: 1.5, y: 0.5 })
+  });
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).detail, /диапазон/);
+});
+
+test("relay never trusts remote confirmedByUser=true", async () => {
+  const incoming = new Promise((resolve, reject) => {
+    connectedDevice.once("message", (data) => {
+      try { resolve(JSON.parse(data.toString())); } catch (error) { reject(error); }
+    });
+  });
+  const responsePromise = fetch(`${baseUrl}/api/relay/command`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer br-autopilot-relay-api-test-token",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      type: "tap", x: 0.5, y: 0.5,
+      riskLevel: "dangerous", confirmedByUser: true
+    })
+  });
+  const command = await incoming;
+  assert.equal(command.riskLevel, "dangerous");
+  assert.equal(command.confirmedByUser, false);
+  connectedDevice.send(JSON.stringify({
+    event: "result",
+    result: { commandId: command.id, status: "needs_confirmation", message: "manual confirmation required" }
+  }));
+  const response = await responsePromise;
+  assert.equal(response.status, 200);
+});
