@@ -297,15 +297,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(lastError = null)
             try {
-                val profile = app.localModelManager.currentProfile()
+                var profile = app.localModelManager.currentProfile()
+                var beforeDownload = app.deviceLoadMonitor.snapshot()
+                val qwenMinimumRamBytes = 4_500L * 1024L * 1024L
+                if (profile == LocalModelProfile.QWEN2_VL_2B &&
+                    (beforeDownload.availableRamBytes < qwenMinimumRamBytes || beforeDownload.lowMemory)
+                ) {
+                    app.localModelManager.selectProfile(LocalModelProfile.SMOLVLM2_500M).getOrThrow()
+                    profile = LocalModelProfile.SMOLVLM2_500M
+                    beforeDownload = app.deviceLoadMonitor.snapshot()
+                    setMessage("Свободной RAM недостаточно для Qwen 2B. Автоматически выбрана компактная SmolVLM2-500M.")
+                }
                 val minimumRamBytes = when (profile) {
-                    LocalModelProfile.QWEN2_VL_2B -> 4_500L * 1024L * 1024L
+                    LocalModelProfile.QWEN2_VL_2B -> qwenMinimumRamBytes
                     LocalModelProfile.SMOLVLM2_500M -> 1_500L * 1024L * 1024L
                 }
-                val beforeDownload = app.deviceLoadMonitor.snapshot()
                 if (beforeDownload.availableRamBytes < minimumRamBytes || beforeDownload.lowMemory) {
                     throw IllegalStateException(
-                        "Недостаточно свободной RAM для ${profile.title}: доступно ${beforeDownload.availableRamBytes / 1_048_576} МБ, требуется ориентировочно ${minimumRamBytes / 1_048_576} МБ. Освободи память или выбери SmolVLM2-500M."
+                        "Недостаточно свободной RAM для ${profile.title}: доступно ${beforeDownload.availableRamBytes / 1_048_576} МБ, требуется ориентировочно ${minimumRamBytes / 1_048_576} МБ."
                     )
                 }
                 setMessage("Подготовка ${profile.title}. Первый запуск скачает ${profile.sizeBytes / 1_048_576} МБ.")
@@ -318,7 +327,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 app.localVisionEngine.initialize(modelFile)
                 _uiState.value = _uiState.value.copy(localModelReady = true)
-                app.logger.info("LocalAI", "SmolVLM2-500M загружена, SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
+                app.logger.info("LocalAI", "${profile.title}: SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
                 setMessage("Локальный ИИ готов. Интернет для дальнейшего анализа не требуется.")
             } catch (error: Throwable) {
                 val message = error.message ?: error.javaClass.simpleName
