@@ -129,7 +129,7 @@ class BRAutopilotApp : Application() {
             ruleRepository = ruleRepository,
             timeProvider = timeProvider
         )
-        logger.info("App", "BR AUTOPILOT ULTIMATE v2.0.0 (SALAM_BRAT GAMES) инициализирован.")
+        logger.info("App", "BR AUTOPILOT ULTIMATE v2.1.0 (SALAM_BRAT GAMES) инициализирован.")
     }
 
     /**
