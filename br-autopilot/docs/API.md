@@ -87,6 +87,23 @@ Authorization: Bearer <TOKEN_FROM_APP>
 { "id": "cmd-4", "type": "hold", "x": 0.8, "y": 0.8, "durationMs": 800 }
 ```
 
+**drag(x1, y1, x2, y2, holdBeforeDragMs, durationMs)**
+```json
+{ "id": "cmd-9", "type": "drag", "x1": 0.2, "y1": 0.7, "x2": 0.8, "y2": 0.3, "holdBeforeDragMs": 260, "durationMs": 550 }
+```
+
+**sequence(steps)** — до 20 последовательных шагов; вложенные sequence и управляющие команды внутри sequence запрещены.
+```json
+{
+  "id": "cmd-10",
+  "type": "sequence",
+  "steps": [
+    { "id": "step-1", "type": "tap", "x": 0.5, "y": 0.5 },
+    { "id": "step-2", "type": "wait", "durationMs": 500 }
+  ]
+}
+```
+
 **back()**
 ```json
 { "id": "cmd-5", "type": "back" }
