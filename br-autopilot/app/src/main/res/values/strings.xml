@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">BR Autopilot</string>
+    <string name="accessibility_service_label">BR Autopilot Gestures</string>
+    <string name="accessibility_service_description">Позволяет BR Autopilot выполнять касания, свайпы, удержания и нажатие кнопки «Назад» по авторизованным командам внешнего ИИ. Активируется вручную.</string>
+    <string name="notification_channel_name">Захват экрана BR Autopilot</string>
+    <string name="notification_channel_desc">Постоянное уведомление при активном захвате экрана через MediaProjection.</string>
+    <string name="notification_title">BR Autopilot активен</string>
+    <string name="notification_text">Захват экрана запущен. Нажмите для открытия или аварийной остановки.</string>
+    <string name="action_emergency_stop">СТОП</string>
+</resources>
