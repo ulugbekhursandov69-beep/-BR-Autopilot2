@@ -1,55 +1,71 @@
-# Подключение внешнего ИИ (ChatGPT) к BR Autopilot
+# Подключение внешнего ИИ к BR AUTOPILOT ULTIMATE
 
-> **Честный статус:** само Android-приложение **не подключено напрямую к этому чату** и не содержит локальной подмены модели. ChatGPT не может сам постучаться в закрытый телефон за NAT — поэтому для работы через интернет используется безопасный **HTTPS/WSS Relay-сервер**.
+> **Честный статус:** приложение не подключено напрямую к текущему чату ChatGPT. Для внешнего управления нужен развёрнутый HTTPS/WSS Backend и доверенный оркестратор (например, собственный сервер или GPT Action). Сам Android-клиент не содержит ключ OpenAI.
 
 ## Архитектура
 
 ```text
-[ChatGPT / OpenAI API / Custom GPT Action]
-                 │
-                 ▼ HTTPS (Bearer API key)
-     [Ваш Relay-сервер (Node.js / Python)]
-                 ▲
-                 │ Исходящий WSS (TLS + Bearer relayToken)
-        [BR Autopilot на Android]
+[ChatGPT / доверенный оркестратор]
+          │ HTTPS + RELAY_API_TOKEN
+          ▼
+[BR AUTOPILOT Backend]
+          │ WSS /ws/device + RELAY_TOKEN
+          ▼
+[BR AUTOPILOT ULTIMATE на Android]
+          │
+          ├─ MediaProjection: кадры экрана
+          └─ AccessibilityService: команды через SafetyGuard
 ```
 
-Преимущества схемы:
-- Телефон **не открывает** публичных портов в интернет.
-- Весь трафик шифруется TLS (`wss://` / `https://`).
-- Приложение автоматически переподключается при смене Wi-Fi ↔ 4G/5G.
-- Любая опасная команда (`riskLevel: "dangerous"`) останавливается на экране подтверждения на самом телефоне.
+Телефон устанавливает исходящее WSS-соединение и не открывает публичные входящие порты. Опасные действия должны быть подтверждены на самом устройстве; Backend не заменяет SafetyGuard.
 
-## Пошаговая интеграция
+## Маршруты Backend
 
-### 1. Поднимите HTTPS/WSS Relay-сервер
-Разверните простой бэкенд (например, на Render / Railway / Fly.io / своём VPS за Nginx с Let's Encrypt), который:
-1. Принимает WebSocket-соединение от телефона на `wss://your-domain.com/device` и проверяет `Authorization: Bearer <RELAY_TOKEN>`.
-2. Хранит последний `status` и отвечает на запросы ИИ:
-   - Встроенные маршруты Backend: `GET /api/relay/status` и `POST /api/relay/command`.
-   - Backend требует отдельный секрет `RELAY_API_TOKEN` от доверенного управляющего клиента; Android использует другой `RELAY_TOKEN` для WSS.
-3. Не открывайте управляющий API без TLS и не передавайте токены в клиентский APK.
+| Маршрут | Авторизация | Назначение |
+|---|---|---|
+| `GET /health` | Нет | Состояние сервера и признак настройки OpenAI |
+| `POST /api/analyze` | `APP_BACKEND_TOKEN` | Анализ кадра через серверный OpenAI API |
+| `POST /api/verify` | `APP_BACKEND_TOKEN` | Приём отчёта проверки действия |
+| `GET /api/relay/status` | `RELAY_API_TOKEN` | Статус подключённого Android-устройства |
+| `POST /api/relay/command` | `RELAY_API_TOKEN` | Отправка команды устройству и ожидание результата |
+| `WSS /ws/device` | `RELAY_TOKEN` | Защищённое соединение Android-клиента |
 
-### 2. Настройте BR Autopilot на телефоне
-1. Откройте вкладку **Связь**.
-2. Введите:
-   - **WSS адрес**: `wss://your-domain.com/device`
-   - **Bearer-токен relay**: `<RELAY_TOKEN>`
-3. Нажмите **Подключить** — статус должен измениться на `CONNECTED_RELAY`.
+### Пример отправки команды
 
-### 3. Подключите мозг ИИ
-- **Вариант А (рекомендуемый для автономного цикла):** скрипт-оркестратор (Python/Node.js) на вашем сервере вызывает OpenAI Responses / Chat Completions API с vision-моделью:
-  1. Запрашивает `get_screen`.
-  2. Передаёт скриншот + цель + проверенные правила из `/v1/rules` в модель.
-  3. Получает строго одну JSON-команду (`tap`, `swipe`, `hold`, `back`, `wait`).
-  4. Отправляет команду в `POST /ai/command`.
-  5. Проверяет `screenChanged` и повторяет цикл с лимитом шагов и времени.
-- **Вариант Б (Custom GPT Actions):** опишите `/ai/status`, `/ai/screen`, `/ai/command` в OpenAPI-схеме вашего GPT Action с Bearer-аутентификацией.
+```http
+POST /api/relay/command
+Authorization: Bearer <RELAY_API_TOKEN>
+Content-Type: application/json
+```
 
-### 4. Локальная отладка без интернета (USB / ADB)
-Если нужно проверить локальный API с ПК напрямую по кабелю:
+```json
+{
+  "type": "get_screen"
+}
+```
+
+Backend назначает идентификатор команды, отправляет её по WSS и ожидает результат с тем же `commandId`. Для `get_screen` кадр возвращается в `result.screen` (Base64). Для действий управления доступны `tap`, `multi_tap`, `swipe`, `drag`, `hold`, `back`, `wait`, `sequence` и `emergency_stop`. Проверку параметров и разрешение опасных действий выполняет Android SafetyGuard.
+
+## Настройка
+
+1. Разверните Backend из каталога `br-autopilot/backend`.
+2. Задайте на сервере `OPENAI_API_KEY`, `APP_BACKEND_TOKEN`, `RELAY_TOKEN` и `RELAY_API_TOKEN`. Используйте разные случайные токены для Android и управляющего клиента.
+3. Укажите в приложении URL Backend и `APP_BACKEND_TOKEN`; для WSS-подключения укажите `wss://<домен>/ws/device` и `RELAY_TOKEN`.
+4. Подключите доверенный оркестратор к `/api/relay/status` и `/api/relay/command` с `RELAY_API_TOKEN`.
+
+Все внешние маршруты должны быть доступны только через HTTPS/WSS. Не помещайте серверные токены в APK, репозиторий, клиентский JavaScript или логи.
+
+## Локальная отладка Android API
+
+Локальный API приложения работает отдельно на `127.0.0.1:8765`. Для USB/ADB:
+
 ```bash
 adb forward tcp:8765 tcp:8765
 curl -H "Authorization: Bearer <TOKEN_FROM_APP>" http://127.0.0.1:8765/v1/status
 ```
-В этом случае в интернет ничего не выставляется.
+
+## Ограничения
+
+- Backend не развёрнут автоматически: нужен хостинг и TLS.
+- Без `OPENAI_API_KEY` маршрут `/api/analyze` возвращает HTTP 503.
+- Этот Backend не предоставляет ChatGPT прямой доступ к телефону; для управления нужен доверенный оркестратор, который вызывает relay API.
