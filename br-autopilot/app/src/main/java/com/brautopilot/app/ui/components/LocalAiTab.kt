@@ -53,7 +53,7 @@ fun LocalAiTab(
                 }
                 Text(model.message)
                 if (model.state == ModelState.DOWNLOADING || model.state == ModelState.VERIFYING) {
-                    LinearProgressIndicator(progress = { model.progress }, modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(progress = model.progress, modifier = Modifier.fillMaxWidth())
                     Text("${(model.progress * 100).toInt()}% · ${model.downloadedBytes / 1_048_576} / ${model.totalBytes / 1_048_576} МБ")
                 }
                 Button(
