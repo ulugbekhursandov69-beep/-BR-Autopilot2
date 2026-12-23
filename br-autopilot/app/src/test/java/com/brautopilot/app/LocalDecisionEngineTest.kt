@@ -42,6 +42,19 @@ class LocalDecisionEngineTest {
     }
 
     @Test
+    fun promptIncludesOnlyProvidedVerifiedGameRules() {
+        val prompt = engine.buildPrompt(
+            goal = "Открыть меню работ",
+            previousFeedback = null,
+            recentExperience = emptyList(),
+            ocrText = "Работы",
+            step = 1,
+            verifiedRules = listOf("Работы: меню открывается через GPS")
+        )
+        assertTrue(prompt.contains("Работы: меню открывается через GPS"))
+    }
+
+    @Test
     fun refusesSequenceAndUnsupportedCommands() {
         val sequence = engine.parse(
             """{"observation":"экран","task":"действие","confidence":0.95,"goalComplete":false,"command":{"type":"sequence","steps":[]}}"""
