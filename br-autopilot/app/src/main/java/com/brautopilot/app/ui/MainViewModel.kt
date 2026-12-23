@@ -318,7 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 app.localVisionEngine.initialize(modelFile)
                 _uiState.value = _uiState.value.copy(localModelReady = true)
-                app.logger.info("LocalAI", "SmolVLM2-500M загружена, SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
+                app.logger.info("LocalAI", "${profile.title} загружена, SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
                 setMessage("Локальный ИИ готов. Интернет для дальнейшего анализа не требуется.")
             } catch (error: Throwable) {
                 val message = error.message ?: error.javaClass.simpleName
