@@ -11,6 +11,12 @@ import com.brautopilot.app.core.ai.ApiBudgetTracker
 import com.brautopilot.app.core.ai.BackendAiClient
 import com.brautopilot.app.core.ai.FileBudgetStorage
 import com.brautopilot.app.core.logging.ActionLogger
+import com.brautopilot.app.core.localai.DeviceLoadMonitor
+import com.brautopilot.app.core.localai.LocalDecisionEngine
+import com.brautopilot.app.core.localai.LocalExperienceStore
+import com.brautopilot.app.core.localai.LocalModelManager
+import com.brautopilot.app.core.localai.LocalOcrEngine
+import com.brautopilot.app.core.localai.LocalVisionEngine
 import com.brautopilot.app.core.rules.FileRuleStorage
 import com.brautopilot.app.core.rules.GameRuleRepository
 import com.brautopilot.app.core.security.KeystoreSecretStore
@@ -22,6 +28,7 @@ import com.brautopilot.app.service.capture.MediaProjectionCaptureService
 import com.brautopilot.app.service.capture.ScreenFrameBuffer
 import com.brautopilot.app.service.loop.AutonomousLoopController
 import com.brautopilot.app.service.loop.FileLoopProgressStorage
+import com.brautopilot.app.service.loop.LocalAutonomousAgent
 import com.brautopilot.app.service.network.NetworkBridgeManager
 import com.brautopilot.app.util.SystemTimeProvider
 import com.brautopilot.app.util.TimeProvider
@@ -97,7 +104,7 @@ class BRAutopilotApp : Application() {
             progressStorage = FileLoopProgressStorage(File(filesDir, "loop_progress.json"))
         )
         loopController.setAiBackendConfigured(settingsRepository.current().backendUrl.isNotBlank())
-        networkBridge = NetworkBridgeManager(
+        localModelManager = LocalModelManager(filesDir)\n        localVisionEngine = LocalVisionEngine(this)\n        localExperienceStore = LocalExperienceStore(this)\n        localOcrEngine = LocalOcrEngine()\n        localAgent = LocalAutonomousAgent(\n            capture = frameBuffer,\n            gestures = gestureExecutor,\n            loopController = loopController,\n            vision = localVisionEngine,\n            decisionEngine = LocalDecisionEngine(),\n            memory = localExperienceStore,\n            ocr = localOcrEngine,\n            loadMonitor = DeviceLoadMonitor(this)\n        )\n        networkBridge = NetworkBridgeManager(
             scope = appScope,
             loopController = loopController,
             tokenManager = tokenManager,
@@ -105,7 +112,7 @@ class BRAutopilotApp : Application() {
             ruleRepository = ruleRepository,
             timeProvider = timeProvider
         )
-        logger.info("App", "BR AUTOPILOT ULTIMATE v2.0.0 (SALAM_BRAT GAMES) инициализирован.")
+        logger.info("App", "BR AUTOPILOT ULTIMATE v3.0.0 (SALAM_BRAT GAMES) инициализирован.")
     }
 
     /**
@@ -142,7 +149,7 @@ class BRAutopilotApp : Application() {
     }
 
     override fun onTerminate() {
-        loopController.stopAutonomousLoop("Завершение приложения")
+        localAgent.stop("Завершение приложения")\n        loopController.stopAutonomousLoop("Завершение приложения")\n        runCatching { localOcrEngine.close() }\n        runCatching { localVisionEngine.close() }
         networkBridge.shutdownAll()
         super.onTerminate()
     }
