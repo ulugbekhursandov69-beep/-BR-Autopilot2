@@ -12,6 +12,8 @@ import com.brautopilot.app.core.ai.BackendAiClient
 import com.brautopilot.app.core.ai.FileBudgetStorage
 import com.brautopilot.app.core.logging.ActionLogger
 import com.brautopilot.app.core.rules.FileRuleStorage
+import com.brautopilot.app.core.vision.LocalOcrSnapshot
+import com.brautopilot.app.core.vision.LocalScreenVision
 import com.brautopilot.app.core.rules.GameRuleRepository
 import com.brautopilot.app.core.security.KeystoreSecretStore
 import com.brautopilot.app.core.security.SafetyGuard
@@ -52,6 +54,9 @@ class BRAutopilotApp : Application() {
         private set
     lateinit var frameBuffer: ScreenFrameBuffer
         private set
+    lateinit var localScreenVision: LocalScreenVision
+        private set
+    val latestLocalOcr = MutableStateFlow<LocalOcrSnapshot?>(null)
     lateinit var gestureExecutor: AndroidGestureExecutor
         private set
     lateinit var loopController: AutonomousLoopController
@@ -86,6 +91,25 @@ class BRAutopilotApp : Application() {
             timeProvider = timeProvider
         )
         frameBuffer = ScreenFrameBuffer()
+        localScreenVision = LocalScreenVision()
+        appScope.launch {
+            var lastOcrAtMs = 0L
+            frameBuffer.latestFrame.collect { frame ->
+                if (frame != null && frame.capturedAtMs - lastOcrAtMs >= 1_500L) {
+                    lastOcrAtMs = frame.capturedAtMs
+                    runCatching { localScreenVision.recognize(frame) }
+                        .onSuccess { latestLocalOcr.value = it }
+                        .onFailure { error ->
+                            latestLocalOcr.value = LocalOcrSnapshot(
+                                frameId = frame.frameId,
+                                processedAtMs = timeProvider.nowMs(),
+                                error = error.message ?: error.javaClass.simpleName
+                            )
+                            logger.warn("LocalOCR", "Ошибка локального OCR: ${error.message}")
+                        }
+                }
+            }
+        }
         refreshDisplayMetrics()
         gestureExecutor = AndroidGestureExecutor()
         loopController = AutonomousLoopController(
@@ -144,6 +168,7 @@ class BRAutopilotApp : Application() {
     override fun onTerminate() {
         loopController.stopAutonomousLoop("Завершение приложения")
         networkBridge.shutdownAll()
+        runCatching { localScreenVision.close() }
         super.onTerminate()
     }
 }
