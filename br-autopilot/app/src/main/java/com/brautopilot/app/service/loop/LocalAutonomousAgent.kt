@@ -4,6 +4,7 @@ import com.brautopilot.app.core.localai.DeviceLoadMonitor
 import com.brautopilot.app.core.localai.LocalDecisionEngine
 import com.brautopilot.app.core.localai.LocalExperienceStore
 import com.brautopilot.app.core.vision.LocalScreenVision
+import com.brautopilot.app.core.rules.GameRuleRepository
 import com.brautopilot.app.core.localai.LocalVisionEngine
 import com.brautopilot.app.core.security.SafetyGuard
 import com.brautopilot.app.core.model.CommandStatus
@@ -49,7 +50,8 @@ class LocalAutonomousAgent(
     private val decisionEngine: LocalDecisionEngine,
     private val memory: LocalExperienceStore,
     private val ocr: LocalScreenVision,
-    private val loadMonitor: DeviceLoadMonitor
+    private val loadMonitor: DeviceLoadMonitor,
+    private val ruleRepository: GameRuleRepository
 ) {
     private val active = AtomicBoolean(false)
     private var job: Job? = null
@@ -122,7 +124,14 @@ class LocalAutonomousAgent(
                         previousFeedback = previousFeedback,
                         recentExperience = memory.recent(cleanGoal),
                         ocrText = ocrText,
-                        step = step + 1
+                        step = step + 1,
+                        verifiedRules = ruleRepository.rules.value
+                            .filter { it.verified }
+                            .sortedByDescending { it.confidence }
+                            .take(12)
+                            .map { rule ->
+                                "${rule.category.labelRu}: ${rule.name} — ${rule.description} (уверенность ${"%.2f".format(rule.confidence)})"
+                            }
                     )
                     val inferenceStarted = System.nanoTime()
                     val raw = vision.analyzeJpeg(frame.jpegBytes, prompt)
