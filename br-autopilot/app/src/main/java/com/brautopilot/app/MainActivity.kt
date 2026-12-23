@@ -14,10 +14,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brautopilot.app.ui.AutopilotScreen
 import com.brautopilot.app.ui.MainViewModel
+import com.brautopilot.app.ui.components.SplashScreen
 import com.brautopilot.app.ui.theme.BRAutopilotTheme
 import com.brautopilot.app.util.DeviceCompatibility
 
@@ -63,35 +67,45 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BRAutopilotTheme {
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
-                AutopilotScreen(
-                    state = state,
-                    maskedToken = viewModel.maskedToken(),
-                    onRequestCapture = { launchMediaProjectionPrompt() },
-                    onStopCapture = { viewModel.stopCapture() },
-                    onOpenAccessibility = {
-                        viewModel.logCaptureInfo("Открытие системных настроек Спец. возможностей.")
-                        DeviceCompatibility.openAccessibilitySettings(this)
-                    },
-                    onOpenBatterySettings = { DeviceCompatibility.openBatteryOptimizationSettings(this) },
-                    onOpenNotifications = { DeviceCompatibility.openNotificationSettings(this) },
-                    onToggleLocalServer = { viewModel.toggleLocalServer() },
-                    onRunDiagnostics = { viewModel.runDiagnostics() },
-                    onTestBackGesture = { viewModel.testBackGesture() },
-                    onDismissBanner = { viewModel.dismissBanner() },
-                    onEmergencyStop = { viewModel.triggerEmergencyStop() },
-                    onResetEmergencyStop = { viewModel.resetEmergencyStop() },
-                    onApprovePending = { viewModel.approvePendingCommand() },
-                    onRejectPending = { viewModel.rejectPendingCommand() },
-                    onToggleTokenVisibility = { viewModel.toggleTokenVisibility() },
-                    onRotateToken = { viewModel.rotateApiToken() },
-                    onConnectRelay = { url, token -> viewModel.connectRelay(url, token) },
-                    onDisconnectRelay = { viewModel.disconnectRelay() },
-                    onAddRule = viewModel::addVerifiedRule,
-                    onDeleteRule = viewModel::deleteRule,
-                    onClearLogs = viewModel::clearLogs,
-                    onClearMessage = viewModel::clearMessage
-                )
+                var showSplash by rememberSaveable { mutableStateOf(true) }
+                if (showSplash) {
+                    SplashScreen(onFinished = { showSplash = false })
+                } else {
+                    val state by viewModel.uiState.collectAsStateWithLifecycle()
+                    AutopilotScreen(
+                        state = state,
+                        maskedToken = viewModel.maskedToken(),
+                        onRequestCapture = { launchMediaProjectionPrompt() },
+                        onStopCapture = { viewModel.stopCapture() },
+                        onOpenAccessibility = {
+                            viewModel.logCaptureInfo("Открытие системных настроек Спец. возможностей.")
+                            DeviceCompatibility.openAccessibilitySettings(this)
+                        },
+                        onOpenBatterySettings = { DeviceCompatibility.openBatteryOptimizationSettings(this) },
+                        onOpenNotifications = { DeviceCompatibility.openNotificationSettings(this) },
+                        onToggleLocalServer = { viewModel.toggleLocalServer() },
+                        onStartAutonomous = { goal -> viewModel.startAutonomousMode(goal) },
+                        onStopAutonomous = { viewModel.stopAutonomousMode() },
+                        onRunFullDiagnostics = { viewModel.runFullDiagnostics() },
+                        onRunGestureTest = { kind -> viewModel.runGestureTest(kind) },
+                        onTestBackGesture = { viewModel.testBackGesture() },
+                        onSaveSettings = { cfg, token -> viewModel.saveSettings(cfg, token) },
+                        onResetBudget = { viewModel.resetBudgetToday() },
+                        onDismissBanner = { viewModel.dismissBanner() },
+                        onEmergencyStop = { viewModel.triggerEmergencyStop() },
+                        onResetEmergencyStop = { viewModel.resetEmergencyStop() },
+                        onApprovePending = { viewModel.approvePendingCommand() },
+                        onRejectPending = { viewModel.rejectPendingCommand() },
+                        onToggleTokenVisibility = { viewModel.toggleTokenVisibility() },
+                        onRotateToken = { viewModel.rotateApiToken() },
+                        onConnectRelay = { url, token -> viewModel.connectRelay(url, token) },
+                        onDisconnectRelay = { viewModel.disconnectRelay() },
+                        onAddRule = viewModel::addVerifiedRule,
+                        onDeleteRule = viewModel::deleteRule,
+                        onClearLogs = viewModel::clearLogs,
+                        onClearMessage = viewModel::clearMessage
+                    )
+                }
             }
         }
     }

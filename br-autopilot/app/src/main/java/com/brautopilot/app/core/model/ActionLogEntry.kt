@@ -26,5 +26,9 @@ data class ActionLogEntry(
     val source: String,
     val message: String,
     val commandId: String? = null,
+    val frameId: Long? = null,
+    val aiDecision: String? = null,
+    val commandSummary: String? = null,
+    val errorDetail: String? = null,
     val resultStatus: CommandStatus? = null
 )

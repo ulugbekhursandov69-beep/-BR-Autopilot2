@@ -69,4 +69,30 @@ class GameRuleRepositoryTest {
             )
         )
     }
+
+    @Test
+    fun recordsOutcomeAndUpdatesConfidence() {
+        val storage = InMemoryRuleStorage()
+        val clock = object : TimeProvider {
+            override fun nowMs(): Long = 7777L
+        }
+        val repo = GameRuleRepository(storage, clock)
+        repo.upsertRule(
+            GameRule(
+                id = "r-1",
+                category = RuleCategory.INTERFACE,
+                name = "Test Button",
+                description = "Calibrated button"
+            )
+        )
+        val afterSuccess = repo.recordOutcome("r-1", success = true)
+        assertEquals(1, afterSuccess?.attempts)
+        assertEquals(1, afterSuccess?.successes)
+        assertTrue((afterSuccess?.confidence ?: 0.0) > 0.6)
+
+        val afterFail = repo.recordOutcome("r-1", success = false)
+        assertEquals(2, afterFail?.attempts)
+        assertEquals(1, afterFail?.successes)
+        assertEquals(0.5, afterFail?.confidence ?: 0.0, 0.01)
+    }
 }

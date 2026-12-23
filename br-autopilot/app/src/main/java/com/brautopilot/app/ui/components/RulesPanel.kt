@@ -1,10 +1,12 @@
 package com.brautopilot.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,7 +31,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.brautopilot.app.core.rules.GameRule
 import com.brautopilot.app.core.rules.RuleCategory
+import com.brautopilot.app.ui.theme.AccentCyan
+import com.brautopilot.app.ui.theme.AccentEmerald
 import com.brautopilot.app.ui.theme.BgSurface
+import com.brautopilot.app.ui.theme.BorderSubtle
 import com.brautopilot.app.ui.theme.TextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,7 +45,7 @@ fun RulesTab(
     onDeleteRule: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf(RuleCategory.MENUS) }
+    var selectedCategory by remember { mutableStateOf(RuleCategory.INTERFACE) }
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var anchorLabel by remember { mutableStateOf("") }
@@ -51,23 +56,21 @@ fun RulesTab(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             colors = CardDefaults.cardColors(containerColor = BgSurface),
+            border = BorderStroke(1.dp, BorderSubtle),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("База знаний Black Russia", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "База проверенных правил Black Russia",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "В проект намеренно не вшиты выдуманные координаты. Добавляйте только проверенные правила и якоря [0.0..1.0].",
+                    "В приложение не вшиты выдуманные координаты или механики. Добавляйте только проверенные элементы — уверенность обновляется автоматически по реальным результатам.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
 
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                     OutlinedTextField(
-                        value = selectedCategory.name,
+                        value = selectedCategory.labelRu,
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Категория") },
@@ -79,7 +82,7 @@ fun RulesTab(
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         RuleCategory.entries.forEach { cat ->
                             DropdownMenuItem(
-                                text = { Text(cat.name) },
+                                text = { Text(cat.labelRu) },
                                 onClick = {
                                     selectedCategory = cat
                                     expanded = false
@@ -92,14 +95,14 @@ fun RulesTab(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Название правила") },
+                    label = { Text("Название элемента / правила") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Описание / условие") },
+                    label = { Text("Описание / условие срабатывания") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -140,7 +143,7 @@ fun RulesTab(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Сохранить правило")
+                    Text("Сохранить в базу знаний")
                 }
             }
         }
@@ -148,10 +151,12 @@ fun RulesTab(
         if (rules.isEmpty()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = BgSurface),
+                border = BorderStroke(1.dp, BorderSubtle),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    "Пока нет сохранённых проверенных правил.",
+                    "База знаний пока пуста. Записи добавляются только на основе реальных проверенных действий.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     modifier = Modifier.padding(16.dp)
@@ -159,17 +164,36 @@ fun RulesTab(
             }
         } else {
             rules.forEach { rule ->
+                val confPct = (rule.confidence * 100).toInt()
                 Card(
                     colors = CardDefaults.cardColors(containerColor = BgSurface),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${rule.category.name} • ${rule.name}", fontWeight = FontWeight.SemiBold)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("${rule.category.labelRu} • ${rule.name}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(
+                                "Увер.: $confPct%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (confPct >= 65) AccentEmerald else AccentCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         if (rule.description.isNotBlank()) {
                             Text(rule.description, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
+                        Text(
+                            "Попыток: ${rule.attempts} • Успешно: ${rule.successes}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
                         rule.anchors.forEach { a ->
-                            Text("Якорь '${a.label}': (${a.normX}, ${a.normY})", style = MaterialTheme.typography.bodySmall)
+                            Text("Якорь '${a.label}': (${a.normX}, ${a.normY})", style = MaterialTheme.typography.bodySmall, color = AccentCyan)
                         }
                         OutlinedButton(onClick = { onDeleteRule(rule.id) }) {
                             Text("Удалить")

@@ -13,9 +13,11 @@ data class SafetyConfig(
     val maxMultiTapCount: Int = 5,
     val minMultiTapIntervalMs: Long = 40L,
     val maxMultiTapIntervalMs: Long = 2_000L,
+    val maxDragHoldMs: Long = 2_000L,
+    val maxSequenceSteps: Int = 10,
     val maxCommandsPerMinute: Int = 60,
     val maxConsecutiveUnchangedActions: Int = 8,
-    val maxStepExecutionTimeoutMs: Long = 12_000L,
+    val maxStepExecutionTimeoutMs: Long = 15_000L,
     val requireConfirmationForDangerous: Boolean = true
 )
 
@@ -27,7 +29,7 @@ sealed class ValidationDecision {
 
 /**
  * Validates incoming AI commands against coordinate bounds, duration limits,
- * rate limits, dangerous-action policy, and emergency stop state.
+ * drag/sequence rules, rate limits, dangerous-action policy, and emergency stop state.
  */
 class SafetyGuard(
     private val config: SafetyConfig = SafetyConfig(),
@@ -35,6 +37,9 @@ class SafetyGuard(
 ) {
     private val recentActionTimestamps = ArrayDeque<Long>()
     private var consecutiveUnchangedCount = 0
+
+    @Volatile
+    private var dynamicConfig: SafetyConfig = config
 
     @Volatile
     var emergencyStopped: Boolean = false
@@ -52,7 +57,24 @@ class SafetyGuard(
         }
     }
 
-    fun getConfig(): SafetyConfig = config
+    fun updateConfig(
+        maxConsecutiveUnchangedActions: Int? = null,
+        requireConfirmationForDangerous: Boolean? = null,
+        maxCommandsPerMinute: Int? = null
+    ) {
+        synchronized(this) {
+            dynamicConfig = dynamicConfig.copy(
+                maxConsecutiveUnchangedActions = maxConsecutiveUnchangedActions?.coerceIn(2, 50)
+                    ?: dynamicConfig.maxConsecutiveUnchangedActions,
+                requireConfirmationForDangerous = requireConfirmationForDangerous
+                    ?: dynamicConfig.requireConfirmationForDangerous,
+                maxCommandsPerMinute = maxCommandsPerMinute?.coerceIn(5, 180)
+                    ?: dynamicConfig.maxCommandsPerMinute
+            )
+        }
+    }
+
+    fun getConfig(): SafetyConfig = dynamicConfig
 
     @Synchronized
     fun recordScreenVerification(screenChanged: Boolean): Boolean {
@@ -61,11 +83,12 @@ class SafetyGuard(
             return false
         }
         consecutiveUnchangedCount += 1
-        return consecutiveUnchangedCount >= config.maxConsecutiveUnchangedActions
+        return consecutiveUnchangedCount >= dynamicConfig.maxConsecutiveUnchangedActions
     }
 
     @Synchronized
     fun validate(command: AgentCommand): ValidationDecision {
+        val cfg = dynamicConfig
         if (command.type == CommandType.EMERGENCY_STOP) {
             return ValidationDecision.Allow
         }
@@ -81,8 +104,11 @@ class SafetyGuard(
             )
         }
 
-        if (config.requireConfirmationForDangerous &&
-            command.riskLevel == RiskLevel.DANGEROUS &&
+        val hasDangerousSubStep = command.type == CommandType.SEQUENCE &&
+            command.steps.any { it.riskLevel == RiskLevel.DANGEROUS }
+
+        if (cfg.requireConfirmationForDangerous &&
+            (command.riskLevel == RiskLevel.DANGEROUS || hasDangerousSubStep) &&
             !command.confirmedByUser
         ) {
             val detail = command.note?.takeIf { it.isNotBlank() } ?: command.type.name.lowercase()
@@ -91,8 +117,8 @@ class SafetyGuard(
             )
         }
 
-        // Validate parameters per command type
-        val paramError = validateParameters(command)
+        // Validate parameters per command type (recursive for SEQUENCE)
+        val paramError = validateParameters(command, cfg, depth = 0)
         if (paramError != null) {
             return ValidationDecision.Reject(paramError, "INVALID_PARAMS")
         }
@@ -103,9 +129,9 @@ class SafetyGuard(
         while (recentActionTimestamps.isNotEmpty() && recentActionTimestamps.first() < windowStart) {
             recentActionTimestamps.removeFirst()
         }
-        if (recentActionTimestamps.size >= config.maxCommandsPerMinute) {
+        if (recentActionTimestamps.size >= cfg.maxCommandsPerMinute) {
             return ValidationDecision.Reject(
-                reason = "Превышен лимит частоты команд (${config.maxCommandsPerMinute}/мин).",
+                reason = "Превышен лимит частоты команд (${cfg.maxCommandsPerMinute}/мин).",
                 code = "RATE_LIMITED"
             )
         }
@@ -113,7 +139,7 @@ class SafetyGuard(
         return ValidationDecision.Allow
     }
 
-    private fun validateParameters(cmd: AgentCommand): String? {
+    private fun validateParameters(cmd: AgentCommand, cfg: SafetyConfig, depth: Int): String? {
         return when (cmd.type) {
             CommandType.TAP -> {
                 val x = cmd.x ?: return "Отсутствует координата x"
@@ -130,12 +156,12 @@ class SafetyGuard(
                     return "Координаты multi_tap(x, y) должны быть в диапазоне [0.0, 1.0]"
                 }
                 val count = cmd.count ?: 2
-                if (count !in 2..config.maxMultiTapCount) {
-                    return "count должен быть в диапазоне [2, ${config.maxMultiTapCount}]"
+                if (count !in 2..cfg.maxMultiTapCount) {
+                    return "count должен быть в диапазоне [2, ${cfg.maxMultiTapCount}]"
                 }
                 val interval = cmd.intervalMs ?: 120L
-                if (interval !in config.minMultiTapIntervalMs..config.maxMultiTapIntervalMs) {
-                    return "intervalMs должен быть в диапазоне [${config.minMultiTapIntervalMs}, ${config.maxMultiTapIntervalMs}]"
+                if (interval !in cfg.minMultiTapIntervalMs..cfg.maxMultiTapIntervalMs) {
+                    return "intervalMs должен быть в диапазоне [${cfg.minMultiTapIntervalMs}, ${cfg.maxMultiTapIntervalMs}]"
                 }
                 null
             }
@@ -151,8 +177,29 @@ class SafetyGuard(
                     return "Координаты swipe(x1, y1, x2, y2) должны быть в диапазоне [0.0, 1.0]"
                 }
                 val duration = cmd.durationMs ?: 300L
-                if (duration !in config.minDurationMs..config.maxGestureDurationMs) {
-                    return "durationMs должен быть в диапазоне [${config.minDurationMs}, ${config.maxGestureDurationMs}]"
+                if (duration !in cfg.minDurationMs..cfg.maxGestureDurationMs) {
+                    return "durationMs должен быть в диапазоне [${cfg.minDurationMs}, ${cfg.maxGestureDurationMs}]"
+                }
+                null
+            }
+
+            CommandType.DRAG -> {
+                val x1 = cmd.x1 ?: return "Отсутствует x1"
+                val y1 = cmd.y1 ?: return "Отсутствует y1"
+                val x2 = cmd.x2 ?: return "Отсутствует x2"
+                val y2 = cmd.y2 ?: return "Отсутствует y2"
+                if (!CoordinateMapper.isNormalized(x1) || !CoordinateMapper.isNormalized(y1) ||
+                    !CoordinateMapper.isNormalized(x2) || !CoordinateMapper.isNormalized(y2)
+                ) {
+                    return "Координаты drag(x1, y1, x2, y2) должны быть в диапазоне [0.0, 1.0]"
+                }
+                val holdBefore = cmd.holdBeforeDragMs ?: 260L
+                if (holdBefore !in cfg.minDurationMs..cfg.maxDragHoldMs) {
+                    return "holdBeforeDragMs должен быть в диапазоне [${cfg.minDurationMs}, ${cfg.maxDragHoldMs}]"
+                }
+                val moveDuration = cmd.durationMs ?: 550L
+                if (moveDuration !in cfg.minDurationMs..cfg.maxGestureDurationMs) {
+                    return "durationMs для drag должен быть в диапазоне [${cfg.minDurationMs}, ${cfg.maxGestureDurationMs}]"
                 }
                 null
             }
@@ -164,16 +211,42 @@ class SafetyGuard(
                     return "Координаты hold(x, y) должны быть в диапазоне [0.0, 1.0]"
                 }
                 val duration = cmd.durationMs ?: 600L
-                if (duration !in config.minDurationMs..config.maxGestureDurationMs) {
-                    return "durationMs должен быть в диапазоне [${config.minDurationMs}, ${config.maxGestureDurationMs}]"
+                if (duration !in cfg.minDurationMs..cfg.maxGestureDurationMs) {
+                    return "durationMs должен быть в диапазоне [${cfg.minDurationMs}, ${cfg.maxGestureDurationMs}]"
                 }
                 null
             }
 
             CommandType.WAIT -> {
                 val duration = cmd.durationMs ?: 500L
-                if (duration !in 0L..config.maxWaitDurationMs) {
-                    return "durationMs для wait должен быть в диапазоне [0, ${config.maxWaitDurationMs}]"
+                if (duration !in 0L..cfg.maxWaitDurationMs) {
+                    return "durationMs для wait должен быть в диапазоне [0, ${cfg.maxWaitDurationMs}]"
+                }
+                null
+            }
+
+            CommandType.SEQUENCE -> {
+                if (depth > 0) {
+                    return "Вложенные команды sequence запрещены."
+                }
+                if (cmd.steps.isEmpty()) {
+                    return "Команда sequence не содержит шагов."
+                }
+                if (cmd.steps.size > cfg.maxSequenceSteps) {
+                    return "Количество шагов sequence превышает лимит (${cfg.maxSequenceSteps})."
+                }
+                for ((index, step) in cmd.steps.withIndex()) {
+                    if (step.type == CommandType.SEQUENCE ||
+                        step.type == CommandType.EMERGENCY_STOP ||
+                        step.type == CommandType.GET_SCREEN ||
+                        step.type == CommandType.GET_STATUS
+                    ) {
+                        return "Шаг #${index + 1} (${step.type.name.lowercase()}) недопустим внутри sequence."
+                    }
+                    val stepError = validateParameters(step, cfg, depth = 1)
+                    if (stepError != null) {
+                        return "Ошибка в шаге #${index + 1} (${step.type.name.lowercase()}): $stepError"
+                    }
                 }
                 null
             }

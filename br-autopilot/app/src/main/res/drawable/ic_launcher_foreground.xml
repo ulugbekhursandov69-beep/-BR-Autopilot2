@@ -3,13 +3,28 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Outer hexagonal shield -->
     <path
-        android:fillColor="#22C55E"
-        android:pathData="M54,24A30,30 0 1,0 84,54A30,30 0 0,0 54,24ZM54,32A22,22 0 1,1 32,54A22,22 0 0,1 54,32Z" />
+        android:fillColor="#0F172A"
+        android:strokeColor="#10B981"
+        android:strokeWidth="3.5"
+        android:pathData="M54,18L84,35L84,73L54,90L24,73L24,35Z" />
+    <!-- Inner cyan radar arc -->
     <path
-        android:fillColor="#E2E8F0"
-        android:pathData="M54,40L64,58L54,54L44,58Z" />
+        android:strokeColor="#06B6D4"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M34,54A20,20 0 0,1 54,34A20,20 0 0,1 74,54" />
+    <!-- Autopilot chevron emblem -->
     <path
-        android:fillColor="#22C55E"
-        android:pathData="M54,60A4,4 0 1,0 58,64A4,4 0 0,0 54,60Z" />
+        android:fillColor="#10B981"
+        android:pathData="M54,35L70,66L54,57L38,66Z" />
+    <!-- Center core highlight -->
+    <path
+        android:fillColor="#F1F5F9"
+        android:pathData="M54,46L60,57L54,53.5L48,57Z" />
+    <!-- Bottom accent node -->
+    <path
+        android:fillColor="#06B6D4"
+        android:pathData="M54,67A4.5,4.5 0 1,0 58.5,71.5A4.5,4.5 0 0,0 54,67Z" />
 </vector>

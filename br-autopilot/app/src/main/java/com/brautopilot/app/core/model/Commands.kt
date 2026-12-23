@@ -14,6 +14,9 @@ enum class CommandType {
     @SerialName("swipe")
     SWIPE,
 
+    @SerialName("drag")
+    DRAG,
+
     @SerialName("hold")
     HOLD,
 
@@ -22,6 +25,9 @@ enum class CommandType {
 
     @SerialName("wait")
     WAIT,
+
+    @SerialName("sequence")
+    SEQUENCE,
 
     @SerialName("get_screen")
     GET_SCREEN,
@@ -43,7 +49,7 @@ enum class RiskLevel {
 }
 
 /**
- * Unified command payload accepted by HTTP, WebSocket and the WSS relay.
+ * Unified command payload accepted by HTTP, WebSocket, WSS relay, Backend AI client, and Test Lab.
  * All screen coordinates (x, y, x1, y1, x2, y2) are normalized to [0.0, 1.0].
  */
 @Serializable
@@ -57,9 +63,12 @@ data class AgentCommand(
     val x2: Double? = null,
     val y2: Double? = null,
     val durationMs: Long? = null,
+    val holdBeforeDragMs: Long? = null,
     val count: Int? = null,
     val intervalMs: Long? = null,
+    val steps: List<AgentCommand> = emptyList(),
     val note: String? = null,
+    val reasoning: String? = null,
     val expectedChange: Boolean = false,
     val riskLevel: RiskLevel = RiskLevel.NORMAL,
     val confirmedByUser: Boolean = false,
@@ -95,6 +104,8 @@ data class CommandResult(
     val message: String,
     val executedAtMs: Long,
     val durationMs: Long,
+    val frameId: Long? = null,
+    val aiDecision: String? = null,
     val pixelX: Float? = null,
     val pixelY: Float? = null,
     val pixelX2: Float? = null,

@@ -4,33 +4,48 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class RuleCategory {
-    @SerialName("movement")
-    MOVEMENT,
-
-    @SerialName("vehicle")
-    VEHICLE,
+enum class RuleCategory(val labelRu: String) {
+    @SerialName("interface")
+    INTERFACE("Интерфейс"),
 
     @SerialName("gps_map")
-    GPS_MAP,
+    GPS_MAP("GPS и карта"),
+
+    @SerialName("movement")
+    MOVEMENT("Передвижение"),
+
+    @SerialName("vehicle")
+    VEHICLE("Транспорт"),
 
     @SerialName("jobs")
-    JOBS,
+    JOBS("Работы"),
+
+    @SerialName("earning")
+    EARNING("Заработок"),
+
+    @SerialName("shops")
+    SHOPS("Магазины"),
+
+    @SerialName("inventory")
+    INVENTORY("Инвентарь"),
 
     @SerialName("menus")
-    MENUS,
+    MENUS("Меню"),
 
     @SerialName("npc_dialog")
-    NPC_DIALOG,
+    NPC_DIALOG("Диалоги NPC"),
 
     @SerialName("trading")
-    TRADING,
+    TRADING("Торговля"),
 
     @SerialName("quests")
-    QUESTS,
+    QUESTS("Квесты"),
+
+    @SerialName("objects")
+    OBJECTS("Объекты"),
 
     @SerialName("other")
-    OTHER
+    OTHER("Другое")
 }
 
 @Serializable
@@ -42,8 +57,9 @@ data class VerifiedAnchor(
 )
 
 /**
- * Extensible rule template for verified Black Russia UI states and workflows.
- * No fabricated coordinates are shipped by default — users or AI calibration add verified rules.
+ * Extensible knowledge base entry for verified Black Russia UI states and workflows.
+ * No fabricated coordinates or mechanics are shipped — rules are added by the user
+ * or calibrated against real screenshots and tracked with outcome confidence.
  */
 @Serializable
 data class GameRule(
@@ -55,5 +71,9 @@ data class GameRule(
     val anchors: List<VerifiedAnchor> = emptyList(),
     val verified: Boolean = false,
     val requiresUserConfirmation: Boolean = false,
+    val confidence: Double = 0.5,
+    val attempts: Int = 0,
+    val successes: Int = 0,
+    val lastVerifiedAtMs: Long = 0L,
     val updatedAtMs: Long = 0L
 )

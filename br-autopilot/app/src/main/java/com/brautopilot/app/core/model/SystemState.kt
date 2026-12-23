@@ -62,11 +62,16 @@ data class SystemStatusSnapshot(
     val localPort: Int,
     val relayState: BridgeConnectionState,
     val relayUrlConfigured: Boolean,
+    val aiBackendConfigured: Boolean = false,
+    val autonomousRunning: Boolean = false,
+    val autonomousGoal: String = "",
     val loopPhase: LoopPhase,
     val emergencyStopped: Boolean,
     val totalCommandsExecuted: Int,
     val totalErrors: Int,
     val activeStepTimeoutMs: Long,
-    val externalAiConnectedNote: String = "Внешний ИИ подключается по API или WSS relay. Локальная подмена модели не используется.",
+    val appBrand: String = "SALAM_BRAT GAMES",
+    val appVersion: String = "2.0.0",
+    val externalAiConnectedNote: String = "Внешний ИИ подключается через защищённый backend/relay и OpenAI API. Ключ OpenAI в APK не хранится.",
     val timestampMs: Long
 )

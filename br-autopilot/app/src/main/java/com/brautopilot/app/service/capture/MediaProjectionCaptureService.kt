@@ -222,7 +222,9 @@ class MediaProjectionCaptureService : Service() {
         lastRawWidth = safeRawW
         lastRawHeight = safeRawH
 
-        val (targetW, targetH) = computeScaledSize(safeRawW, safeRawH, MAX_LONG_EDGE_PX)
+        val app = application as BRAutopilotApp
+        val maxEdge = app.settingsRepository.current().captureMaxEdgePx.coerceIn(480, 1920)
+        val (targetW, targetH) = computeScaledSize(safeRawW, safeRawH, maxEdge)
         val densityDpi = resources.displayMetrics.densityDpi.coerceAtLeast(1)
 
         val oldReader = imageReader
@@ -251,7 +253,6 @@ class MediaProjectionCaptureService : Service() {
         }
         oldReader?.close()
 
-        val app = application as BRAutopilotApp
         app.frameBuffer.updateMetrics(safeRawW, safeRawH, getDisplayRotationDegrees())
     }
 
@@ -260,8 +261,13 @@ class MediaProjectionCaptureService : Service() {
         var rawBitmap: Bitmap? = null
         var finalBitmap: Bitmap? = null
         try {
+            val app = application as BRAutopilotApp
+            val captureCfg = app.settingsRepository.current()
+            val minIntervalMs = captureCfg.captureIntervalMs.coerceIn(150L, 5_000L)
+            val jpegQuality = captureCfg.captureJpegQuality.coerceIn(35, 95)
+
             val now = System.currentTimeMillis()
-            if (lastEncodedAtMs > 0L && now - lastEncodedAtMs < MIN_CAPTURE_INTERVAL_MS) return
+            if (lastEncodedAtMs > 0L && now - lastEncodedAtMs < minIntervalMs) return
 
             val plane = image.planes.firstOrNull() ?: return
             val buffer = plane.buffer
@@ -303,12 +309,11 @@ class MediaProjectionCaptureService : Service() {
             }
 
             val jpegBytes = ByteArrayOutputStream().use { out ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, out)
                 out.toByteArray()
             }
 
             val hash = sha256Hex(jpegBytes)
-            val app = application as BRAutopilotApp
             val rotation = getDisplayRotationDegrees()
             app.frameBuffer.updateMetrics(rawWidth, rawHeight, rotation)
             app.frameBuffer.publishFrame(
@@ -465,10 +470,6 @@ class MediaProjectionCaptureService : Service() {
         const val ACTION_EMERGENCY_STOP = "com.brautopilot.app.action.EMERGENCY_STOP"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
-
-        private const val MAX_LONG_EDGE_PX = 1280
-        private const val JPEG_QUALITY = 75
-        private const val MIN_CAPTURE_INTERVAL_MS = 250L
 
         fun createStartIntent(context: Context, resultCode: Int, data: Intent): Intent =
             Intent(context, MediaProjectionCaptureService::class.java).apply {

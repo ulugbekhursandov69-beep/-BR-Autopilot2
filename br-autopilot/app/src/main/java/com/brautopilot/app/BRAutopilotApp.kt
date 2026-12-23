@@ -7,16 +7,21 @@ import android.os.Build
 import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
+import com.brautopilot.app.core.ai.ApiBudgetTracker
+import com.brautopilot.app.core.ai.BackendAiClient
+import com.brautopilot.app.core.ai.FileBudgetStorage
 import com.brautopilot.app.core.logging.ActionLogger
 import com.brautopilot.app.core.rules.FileRuleStorage
 import com.brautopilot.app.core.rules.GameRuleRepository
 import com.brautopilot.app.core.security.KeystoreSecretStore
 import com.brautopilot.app.core.security.SafetyGuard
 import com.brautopilot.app.core.security.TokenManager
+import com.brautopilot.app.core.settings.SettingsRepository
 import com.brautopilot.app.service.accessibility.AndroidGestureExecutor
 import com.brautopilot.app.service.capture.MediaProjectionCaptureService
 import com.brautopilot.app.service.capture.ScreenFrameBuffer
 import com.brautopilot.app.service.loop.AutonomousLoopController
+import com.brautopilot.app.service.loop.FileLoopProgressStorage
 import com.brautopilot.app.service.network.NetworkBridgeManager
 import com.brautopilot.app.util.SystemTimeProvider
 import com.brautopilot.app.util.TimeProvider
@@ -31,7 +36,15 @@ class BRAutopilotApp : Application() {
 
     lateinit var logger: ActionLogger
         private set
+    lateinit var secretStore: KeystoreSecretStore
+        private set
     lateinit var tokenManager: TokenManager
+        private set
+    lateinit var settingsRepository: SettingsRepository
+        private set
+    lateinit var budgetTracker: ApiBudgetTracker
+        private set
+    lateinit var backendAiClient: BackendAiClient
         private set
     lateinit var safetyGuard: SafetyGuard
         private set
@@ -49,12 +62,25 @@ class BRAutopilotApp : Application() {
     override fun onCreate() {
         super.onCreate()
         logger = ActionLogger(timeProvider)
-        tokenManager = TokenManager(KeystoreSecretStore(this))
+        secretStore = KeystoreSecretStore(this)
+        tokenManager = TokenManager(secretStore)
         runCatching { tokenManager.getOrCreateApiToken() }
             .onFailure { ex ->
                 logger.error("Security", "Ошибка инициализации Android Keystore: ${ex.javaClass.simpleName}: ${ex.message}")
             }
-        safetyGuard = SafetyGuard(timeProvider = timeProvider)
+        settingsRepository = SettingsRepository(this, secretStore)
+        budgetTracker = ApiBudgetTracker(
+            storage = FileBudgetStorage(File(filesDir, "ai_budget.json")),
+            timeProvider = timeProvider
+        )
+        backendAiClient = BackendAiClient()
+        safetyGuard = SafetyGuard(timeProvider = timeProvider).apply {
+            val s = settingsRepository.current()
+            updateConfig(
+                maxConsecutiveUnchangedActions = s.stuckThreshold,
+                requireConfirmationForDangerous = s.requireDangerousConfirm
+            )
+        }
         ruleRepository = GameRuleRepository(
             storage = FileRuleStorage(File(filesDir, "verified_rules.json")),
             timeProvider = timeProvider
@@ -67,8 +93,10 @@ class BRAutopilotApp : Application() {
             captureProvider = frameBuffer,
             safetyGuard = safetyGuard,
             logger = logger,
-            timeProvider = timeProvider
+            timeProvider = timeProvider,
+            progressStorage = FileLoopProgressStorage(File(filesDir, "loop_progress.json"))
         )
+        loopController.setAiBackendConfigured(settingsRepository.current().backendUrl.isNotBlank())
         networkBridge = NetworkBridgeManager(
             scope = appScope,
             loopController = loopController,
@@ -77,7 +105,7 @@ class BRAutopilotApp : Application() {
             ruleRepository = ruleRepository,
             timeProvider = timeProvider
         )
-        logger.info("App", "BR Autopilot инициализирован. Ожидание разрешений пользователя.")
+        logger.info("App", "BR AUTOPILOT ULTIMATE v2.0.0 (SALAM_BRAT GAMES) инициализирован.")
     }
 
     /**
@@ -114,6 +142,7 @@ class BRAutopilotApp : Application() {
     }
 
     override fun onTerminate() {
+        loopController.stopAutonomousLoop("Завершение приложения")
         networkBridge.shutdownAll()
         super.onTerminate()
     }

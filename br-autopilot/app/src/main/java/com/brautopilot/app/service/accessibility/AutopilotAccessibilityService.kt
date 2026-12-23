@@ -22,8 +22,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
- * AccessibilityService providing real gesture execution (tap, multi-tap, swipe, hold, back).
- * Activated explicitly by the user in Android Accessibility settings.
+ * AccessibilityService providing real gesture execution (tap, multi-tap, swipe, drag, hold, back).
+ * Completion is strictly tied to Android GestureResultCallback.onCompleted / onCancelled.
  */
 class AutopilotAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -79,6 +79,38 @@ class AutopilotAccessibilityService : AccessibilityService() {
     suspend fun dispatchPathGesture(path: Path, durationMs: Long): Result<Unit> {
         val clampedDuration = durationMs.coerceIn(20L, 60_000L)
         val stroke = GestureDescription.StrokeDescription(path, 0L, clampedDuration)
+        return dispatchStroke(stroke)
+    }
+
+    /**
+     * Performs a real hold-then-move drag gesture using continued strokes (Android 8+/API 26+).
+     * Reports success ONLY after the second stroke finishes via onCompleted.
+     */
+    suspend fun dispatchDragGesture(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        holdBeforeDragMs: Long,
+        moveDurationMs: Long
+    ): Result<Unit> {
+        val holdClamped = holdBeforeDragMs.coerceIn(20L, 2_000L)
+        val moveClamped = moveDurationMs.coerceIn(20L, 5_000L)
+
+        val holdPath = Path().apply { moveTo(x1, y1) }
+        val holdStroke = GestureDescription.StrokeDescription(holdPath, 0L, holdClamped, true)
+        val holdResult = dispatchStroke(holdStroke)
+        if (holdResult.isFailure) return holdResult
+
+        val movePath = Path().apply {
+            moveTo(x1, y1)
+            lineTo(x2, y2)
+        }
+        val moveStroke = holdStroke.continueStroke(movePath, 0L, moveClamped, false)
+        return dispatchStroke(moveStroke)
+    }
+
+    private suspend fun dispatchStroke(stroke: GestureDescription.StrokeDescription): Result<Unit> {
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
 
         return suspendCancellableCoroutine { continuation ->
@@ -185,6 +217,19 @@ class AndroidGestureExecutor : GestureExecutor {
             lineTo(x2, y2)
         }
         return service.dispatchPathGesture(path, durationMs)
+    }
+
+    override suspend fun drag(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        holdBeforeDragMs: Long,
+        moveDurationMs: Long
+    ): Result<Unit> {
+        val service = AutopilotAccessibilityService.getInstance()
+            ?: return Result.failure(IllegalStateException("AccessibilityService не включён"))
+        return service.dispatchDragGesture(x1, y1, x2, y2, holdBeforeDragMs, moveDurationMs)
     }
 
     override suspend fun hold(x: Float, y: Float, durationMs: Long): Result<Unit> {

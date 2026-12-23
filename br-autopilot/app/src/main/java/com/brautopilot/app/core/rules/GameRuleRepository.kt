@@ -15,7 +15,7 @@ interface RuleStorage {
 }
 
 class FileRuleStorage(private val file: File) : RuleStorage {
-    override fun loadRaw(): String? = if (file.exists()) file.readText() else null
+    override fun loadRaw(): String? = if (file.exists()) runCatching { file.readText() }.getOrNull() else null
 
     override fun saveRaw(json: String) {
         file.parentFile?.mkdirs()
@@ -73,11 +73,39 @@ class GameRuleRepository(
                 "Anchor '${anchor.label}' normY must be within [0, 1]"
             }
         }
-        val normalized = rule.copy(updatedAtMs = timeProvider.nowMs())
+        val normalized = rule.copy(
+            confidence = rule.confidence.coerceIn(0.0, 1.0),
+            updatedAtMs = timeProvider.nowMs()
+        )
         synchronized(lock) {
             val next = _rules.value.filterNot { it.id == normalized.id } + normalized
             _rules.value = next
             storage.saveRaw(json.encodeToString(serializer, next))
+        }
+    }
+
+    /**
+     * Records a real execution outcome for a rule and recalculates smoothed confidence (Laplace).
+     */
+    fun recordOutcome(ruleId: String, success: Boolean): GameRule? {
+        synchronized(lock) {
+            val existing = _rules.value.firstOrNull { it.id == ruleId } ?: return null
+            val now = timeProvider.nowMs()
+            val nextAttempts = existing.attempts + 1
+            val nextSuccesses = existing.successes + if (success) 1 else 0
+            val nextConfidence = ((nextSuccesses + 1.0) / (nextAttempts + 2.0)).coerceIn(0.0, 1.0)
+            val updated = existing.copy(
+                attempts = nextAttempts,
+                successes = nextSuccesses,
+                confidence = nextConfidence,
+                verified = success || existing.verified,
+                lastVerifiedAtMs = if (success) now else existing.lastVerifiedAtMs,
+                updatedAtMs = now
+            )
+            val next = _rules.value.map { if (it.id == ruleId) updated else it }
+            _rules.value = next
+            storage.saveRaw(json.encodeToString(serializer, next))
+            return updated
         }
     }
 

@@ -34,6 +34,7 @@ private class FakeGestureExecutor : GestureExecutor {
     var backCalls = 0
     var holdCalls = 0
     var swipeCalls = 0
+    var dragCalls = 0
 
     override fun isConnected(): Boolean = connected
     override fun getScreenBounds(): ScreenBounds = ScreenBounds(1080, 2400)
@@ -58,6 +59,18 @@ private class FakeGestureExecutor : GestureExecutor {
 
     override suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Result<Unit> {
         swipeCalls++
+        return Result.success(Unit)
+    }
+
+    override suspend fun drag(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        holdBeforeDragMs: Long,
+        moveDurationMs: Long
+    ): Result<Unit> {
+        dragCalls++
         return Result.success(Unit)
     }
 
@@ -178,5 +191,39 @@ class AutonomousLoopControllerTest {
         assertNotNull(result.screen)
         assertEquals(42L, result.screen?.frameId)
         assertTrue(result.screen?.imageBase64?.isNotBlank() == true)
+    }
+
+    @Test
+    fun executesDragAndSequenceCommands() = runTest {
+        val clock = TestClock()
+        val executor = FakeGestureExecutor()
+        val controller = AutonomousLoopController(
+            gestureExecutor = executor,
+            captureProvider = ScreenFrameBuffer(),
+            safetyGuard = SafetyGuard(timeProvider = clock),
+            logger = ActionLogger(clock),
+            timeProvider = clock,
+            verifyWaitMs = 0L
+        )
+
+        val dragRes = controller.executeCommand(
+            AgentCommand(type = CommandType.DRAG, x1 = 0.2, y1 = 0.5, x2 = 0.8, y2 = 0.5, holdBeforeDragMs = 200L, durationMs = 400L)
+        )
+        assertEquals(CommandStatus.OK, dragRes.status)
+        assertEquals(1, executor.dragCalls)
+
+        val seqRes = controller.executeCommand(
+            AgentCommand(
+                type = CommandType.SEQUENCE,
+                steps = listOf(
+                    AgentCommand(type = CommandType.TAP, x = 0.3, y = 0.3),
+                    AgentCommand(type = CommandType.WAIT, durationMs = 10L),
+                    AgentCommand(type = CommandType.SWIPE, x1 = 0.4, y1 = 0.6, x2 = 0.4, y2 = 0.2)
+                )
+            )
+        )
+        assertEquals(CommandStatus.OK, seqRes.status)
+        assertEquals(1, executor.tapCalls)
+        assertEquals(1, executor.swipeCalls)
     }
 }
