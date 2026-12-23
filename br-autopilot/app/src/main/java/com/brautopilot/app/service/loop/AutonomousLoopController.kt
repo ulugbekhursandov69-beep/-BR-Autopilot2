@@ -704,7 +704,8 @@ class AutonomousLoopController(
         cmd: AgentCommand,
         bounds: com.brautopilot.app.core.geometry.ScreenBounds,
         onPixels: (Float?, Float?, Float?, Float?) -> Unit
-    ): Result<Unit> = when (cmd.type) {
+    ): Result<Unit> {
+        return when (cmd.type) {
         CommandType.TAP -> {
             val p = CoordinateMapper.toPixelPoint(cmd.x!!, cmd.y!!, bounds)
             onPixels(p.x, p.y, null, null)
@@ -767,6 +768,7 @@ class AutonomousLoopController(
         }
 
         else -> Result.failure(IllegalArgumentException("Unsupported command type: ${cmd.type}"))
+        }
     }
 
     private fun summarizeCommand(cmd: AgentCommand): String = when (cmd.type) {
