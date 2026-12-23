@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
                         onToggleLocalServer = { viewModel.toggleLocalServer() },
                         onStartAutonomous = { goal -> viewModel.startAutonomousMode(goal) },
                         onPrepareLocalModel = { viewModel.downloadAndInitializeLocalModel() },
+                        onSelectLocalModel = { profile -> viewModel.selectLocalModel(profile) },
                         onStartLocalAgent = { goal -> viewModel.startLocalAgent(goal) },
                         onStopLocalAgent = { viewModel.stopLocalAgent() },
                         onStopAutonomous = { viewModel.stopAutonomousMode() },
