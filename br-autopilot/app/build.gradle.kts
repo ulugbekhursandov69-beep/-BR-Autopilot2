@@ -107,9 +107,9 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.2")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
