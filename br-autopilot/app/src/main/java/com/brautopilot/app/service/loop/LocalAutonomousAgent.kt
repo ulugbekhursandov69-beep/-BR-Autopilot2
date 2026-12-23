@@ -106,11 +106,12 @@ class LocalAutonomousAgent(
                     lastFrameId = frame.frameId
                     update(phase = "Анализ экрана")
 
+                    val ocrText = ocr.recognize(frame.jpegBytes)
                     val prompt = decisionEngine.buildPrompt(
                         goal = cleanGoal,
                         previousFeedback = previousFeedback,
                         recentExperience = memory.recent(cleanGoal),
-                        ocrText = ocr.recognize(frame.jpegBytes),
+                        ocrText = ocrText,
                         step = step + 1
                     )
                     val inferenceStarted = System.nanoTime()
@@ -119,7 +120,7 @@ class LocalAutonomousAgent(
                     totalInferenceMs += inferenceMs
                     inferenceCount++
                     val average = totalInferenceMs / inferenceCount
-                    val parsed = decisionEngine.parse(raw)
+                    val parsed = decisionEngine.parse(raw, ocrText)
                     if (parsed.isFailure) {
                         failures++
                         val error = parsed.exceptionOrNull()?.message ?: "Ответ модели не распознан."
