@@ -67,6 +67,7 @@ class LocalAutonomousAgent(
         if (loopController.buildStatusSnapshot().emergencyStopped) {
             return Result.failure(IllegalStateException("Сбрось аварийную остановку перед запуском."))
         }
+        if (job?.isCompleted == false) return Result.failure(IllegalStateException("Предыдущая сессия ещё завершает остановку."))
         if (!active.compareAndSet(false, true)) return Result.failure(IllegalStateException("Локальный агент уже работает."))
 
         val previousDangerousConfirmation = safetyGuard.getConfig().requireConfirmationForDangerous
@@ -77,6 +78,7 @@ class LocalAutonomousAgent(
             var step = 0
             var failures = 0
             var unchanged = 0
+            var observationOnlyCount = 0
             var totalInferenceMs = 0L
             var inferenceCount = 0
             var previousFeedback: String? = null
@@ -163,13 +165,18 @@ class LocalAutonomousAgent(
                     }
                     val command = decision.command
                     if (command == null) {
+                        observationOnlyCount++
                         memory.record(cleanGoal, decision.observation, null, "observe_only", frame.sha256, inferenceMs)
                         previousFeedback = "Наблюдение принято. Команда не выдана; продолжи анализ без догадок."
                         update(phase = "Недостаточно уверенности — повторное наблюдение")
-                        failures = 0
+                        if (observationOnlyCount >= MAX_OBSERVATION_ONLY) {
+                            update(phase = "Пауза: модель не нашла безопасного действия")
+                            break
+                        }
                         delay(load.recommendedDelayMs)
                         continue
                     }
+                    observationOnlyCount = 0
 
                     update(
                         phase = "Проверка безопасности",
@@ -257,5 +264,6 @@ class LocalAutonomousAgent(
         private const val MAX_SESSION_MS = 90 * 60 * 1_000L
         private const val MAX_FAILURES = 4
         private const val MAX_UNCHANGED_ACTIONS = 4
+        private const val MAX_OBSERVATION_ONLY = 6
     }
 }
