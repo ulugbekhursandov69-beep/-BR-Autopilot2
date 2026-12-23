@@ -40,7 +40,7 @@ fun LocalAiTab(
                 Text(model.profile.title)
                 Text("LiteRT-LM · Apache 2.0 · полностью локальный inference")
                 Text(model.profile.description)
-                Text("Загрузка: ${model.profile.sizeBytes / 1_048_576} МБ. Интернет нужен только для первого скачивания.")
+                Text("Загрузка: ${model.profile.sizeBytes / 1_048_576} МБ. Интернет нужен для первой загрузки VLM и русской OCR-модели; затем обе работают локально.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { onSelectModel(LocalModelProfile.QWEN2_VL_2B) },
