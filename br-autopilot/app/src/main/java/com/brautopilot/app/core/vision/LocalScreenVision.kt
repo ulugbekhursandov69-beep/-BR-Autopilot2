@@ -4,33 +4,36 @@ import android.graphics.BitmapFactory
 import com.brautopilot.app.core.model.ScreenFrame
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.io.File
 import kotlin.coroutines.resume
 
-/**
- * Bundled, on-device Latin OCR for digits and Latin labels. This is not a Cyrillic OCR model.
- * A single-frame cache lets the diagnostics collector and local agent share one OCR pass.
- */
 data class LocalOcrSnapshot(
     val frameId: Long = 0L,
     val processedAtMs: Long = 0L,
     val text: String = "",
     val blockCount: Int = 0,
-    val error: String? = null
+    val error: String? = null,
+    val russianOcrReady: Boolean = false,
+    val warning: String? = null
 ) {
     val succeeded: Boolean get() = frameId > 0L && error == null
 }
 
-class LocalScreenVision : Closeable {
+/** Bundled Latin OCR plus offline Russian Tesseract OCR; results are cached per frame. */
+class LocalScreenVision(filesDir: File) : Closeable {
     private val latinRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val cyrillicRecognizer = TextRecognition.getClient(CyrillicTextRecognizerOptions.Builder().build())
+    private val russianRecognizer = RussianTesseractOcr(filesDir)
     private val mutex = Mutex()
     private var cached: LocalOcrSnapshot? = null
     private val _latest = MutableStateFlow<LocalOcrSnapshot?>(null)
@@ -49,24 +52,30 @@ class LocalScreenVision : Closeable {
             try {
                 val image = InputImage.fromBitmap(bitmap, 0)
                 val latin = runCatching { recognizeWith(latinRecognizer, image) }
-                val cyrillic = runCatching { recognizeWith(cyrillicRecognizer, image) }
-                val successful = listOfNotNull(latin.getOrNull(), cyrillic.getOrNull())
-                if (successful.isEmpty()) {
-                    val error = latin.exceptionOrNull() ?: cyrillic.exceptionOrNull()
-                    LocalOcrSnapshot(
-                        frameId = frame.frameId,
-                        processedAtMs = System.currentTimeMillis(),
-                        error = "${error?.javaClass?.simpleName}: ${error?.message.orEmpty()}"
-                    )
-                } else {
-                    val combinedText = successful.map { it.text.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\\n")
-                    LocalOcrSnapshot(
-                        frameId = frame.frameId,
-                        processedAtMs = System.currentTimeMillis(),
-                        text = combinedText,
-                        blockCount = successful.sumOf { it.textBlocks.size }
-                    )
+                val russian = runCatching {
+                    withContext(Dispatchers.IO) { russianRecognizer.recognize(bitmap) }
                 }
+                val latinText = latin.getOrNull()?.text?.trim().orEmpty()
+                val russianText = russian.getOrNull().orEmpty()
+                val allText = listOf(latinText, russianText)
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .joinToString("\\n")
+                val failure = latin.exceptionOrNull()
+                LocalOcrSnapshot(
+                    frameId = frame.frameId,
+                    processedAtMs = System.currentTimeMillis(),
+                    text = allText,
+                    blockCount = (latin.getOrNull()?.textBlocks?.size ?: 0) +
+                        russianText.lineSequence().count { it.isNotBlank() },
+                    error = if (failure != null && russian.isFailure) {
+                        "${failure.javaClass.simpleName}: ${failure.message.orEmpty()}"
+                    } else null,
+                    russianOcrReady = russian.isSuccess,
+                    warning = russian.exceptionOrNull()?.let {
+                        "Русский Tesseract OCR пока недоступен: ${it.message ?: it.javaClass.simpleName}. Русский текст может анализировать VLM."
+                    }
+                )
             } finally {
                 bitmap.recycle()
             }
@@ -76,9 +85,8 @@ class LocalScreenVision : Closeable {
         snapshot
     }
 
-
-    private suspend fun recognizeWith(recognizer: TextRecognizer, image: InputImage): Text =
-        suspendCancellableCoroutine { continuation ->
+    private suspend fun recognizeWith(recognizer: TextRecognizer, image: InputImage) =
+        suspendCancellableCoroutine<com.google.mlkit.vision.text.Text> { continuation ->
             recognizer.process(image)
                 .addOnSuccessListener { result ->
                     if (continuation.isActive) continuation.resume(result)
@@ -90,7 +98,7 @@ class LocalScreenVision : Closeable {
 
     override fun close() {
         latinRecognizer.close()
-        cyrillicRecognizer.close()
+        russianRecognizer.close()
         cached = null
         _latest.value = null
     }
