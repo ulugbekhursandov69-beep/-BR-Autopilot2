@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.brautopilot.app.core.localai.LocalModelProfile
 import com.brautopilot.app.core.model.CommandType
 import com.brautopilot.app.core.rules.RuleCategory
 import com.brautopilot.app.core.settings.AppSettings
@@ -62,6 +63,7 @@ fun AutopilotScreen(
     onToggleLocalServer: () -> Unit,
     onStartAutonomous: (String) -> Unit,
     onPrepareLocalModel: () -> Unit,
+    onSelectLocalModel: (LocalModelProfile) -> Unit,
     onStartLocalAgent: (String) -> Unit,
     onStopLocalAgent: () -> Unit,
     onStopAutonomous: () -> Unit,
@@ -217,6 +219,7 @@ fun AutopilotScreen(
                 6 -> LocalAiTab(
                     state = state,
                     onPrepareModel = onPrepareLocalModel,
+                    onSelectModel = onSelectLocalModel,
                     onStart = onStartLocalAgent,
                     onStop = onStopLocalAgent
                 )
