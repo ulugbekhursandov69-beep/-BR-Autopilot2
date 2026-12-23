@@ -79,16 +79,25 @@ jobs:
       - name: Prepare optional release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            test -s "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
-            echo "Release keystore decoded from secrets."
-          else
+            echo "RELEASE_APK_NAME=BR-Autopilot-Ultimate-release.apk" >> "$GITHUB_ENV"
+            echo "Release keystore and all signing credentials are configured."
+          elif [ -z "${KEYSTORE_BASE64:-}" ] && [ -z "${KEYSTORE_PASSWORD:-}" ] && [ -z "${KEY_ALIAS:-}" ] && [ -z "${KEY_PASSWORD:-}" ]; then
             echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
-            echo "No KEYSTORE_BASE64 secret set; release AAB/APK will be built unsigned."
+            echo "RELEASE_APK_NAME=BR-Autopilot-Ultimate-release-unsigned.apk" >> "$GITHUB_ENV"
+            echo "No release signing secrets set; release APK/AAB will be built unsigned."
+          else
+            echo "::error::Configure all four signing secrets together: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD."
+            exit 1
           fi
 
       - name: Run unit tests and build APK + AAB
@@ -116,11 +125,11 @@ jobs:
           test -s "$AAB_PATH"
 
           cp "$DEBUG_APK" ../BR-Autopilot-Ultimate-debug.apk
-          cp "$RELEASE_APK" ../BR-Autopilot-Ultimate-release.apk
+          cp "$RELEASE_APK" "../$RELEASE_APK_NAME"
           cp "$AAB_PATH" ../BR-Autopilot-Ultimate-release.aab
 
-          ls -lh ../BR-Autopilot-Ultimate-debug.apk ../BR-Autopilot-Ultimate-release.apk ../BR-Autopilot-Ultimate-release.aab
-          sha256sum ../BR-Autopilot-Ultimate-debug.apk ../BR-Autopilot-Ultimate-release.apk ../BR-Autopilot-Ultimate-release.aab
+          ls -lh ../BR-Autopilot-Ultimate-debug.apk "../$RELEASE_APK_NAME" ../BR-Autopilot-Ultimate-release.aab
+          sha256sum ../BR-Autopilot-Ultimate-debug.apk "../$RELEASE_APK_NAME" ../BR-Autopilot-Ultimate-release.aab
 
       - name: Publish GitHub Release artifacts
         if: github.event_name != 'pull_request'
@@ -133,10 +142,10 @@ jobs:
             BR AUTOPILOT ULTIMATE v2.0.0 — Created by Улугбек Хурсандов (© 2026 SALAM_BRAT GAMES).
             Платформа: Android 10–15 (профиль TECNO Spark 40 Pro / HiOS).
             Unit-тесты `testDebugUnitTest` пройдены успешно.
-            Подпись release AAB: `${{ env.RELEASE_SIGNED == 'true' && 'подписан keystore из GitHub Secrets' || 'НЕ подписан (задайте KEYSTORE_BASE64 для Google Play)' }}`.
+            Подпись release APK/AAB: `${{ env.RELEASE_SIGNED == 'true' && 'подписаны keystore из GitHub Secrets' || 'НЕ подписаны; debug APK подписан debug-ключом' }}`.
           files: |
             BR-Autopilot-Ultimate-debug.apk
-            BR-Autopilot-Ultimate-release.apk
+            ${{ env.RELEASE_APK_NAME }}
             BR-Autopilot-Ultimate-release.aab
 
       - name: Write direct download links to summary
@@ -145,13 +154,13 @@ jobs:
           set -euo pipefail
           BASE_URL="https://github.com/${{ github.repository }}/releases/download/build-${{ github.run_number }}"
           APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-debug.apk"
-          RELEASE_APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.apk"
+          RELEASE_APK_URL="${BASE_URL}/${RELEASE_APK_NAME}"
           AAB_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.aab"
           APK_SIZE="$(stat -c%s BR-Autopilot-Ultimate-debug.apk)"
-          RELEASE_APK_SIZE="$(stat -c%s BR-Autopilot-Ultimate-release.apk)"
+          RELEASE_APK_SIZE="$(stat -c%s "$RELEASE_APK_NAME")"
           AAB_SIZE="$(stat -c%s BR-Autopilot-Ultimate-release.aab)"
           APK_SHA="$(sha256sum BR-Autopilot-Ultimate-debug.apk | awk '{print $1}')"
-          RELEASE_APK_SHA="$(sha256sum BR-Autopilot-Ultimate-release.apk | awk '{print $1}')"
+          RELEASE_APK_SHA="$(sha256sum "$RELEASE_APK_NAME" | awk '{print $1}')"
           AAB_SHA="$(sha256sum BR-Autopilot-Ultimate-release.aab | awk '{print $1}')"
           echo "### BR AUTOPILOT ULTIMATE v2.0.0 готов" >> "$GITHUB_STEP_SUMMARY"
           echo "- Прямая ссылка на \`.apk\`: [$APK_URL]($APK_URL) (${APK_SIZE} байт, SHA-256: \`${APK_SHA}\`)" >> "$GITHUB_STEP_SUMMARY"
