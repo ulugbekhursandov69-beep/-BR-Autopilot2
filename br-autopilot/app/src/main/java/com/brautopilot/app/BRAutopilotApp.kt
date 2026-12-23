@@ -15,7 +15,6 @@ import com.brautopilot.app.core.localai.DeviceLoadMonitor
 import com.brautopilot.app.core.localai.LocalDecisionEngine
 import com.brautopilot.app.core.localai.LocalExperienceStore
 import com.brautopilot.app.core.localai.LocalModelManager
-import com.brautopilot.app.core.vision.LocalOcrSnapshot
 import com.brautopilot.app.core.vision.LocalScreenVision
 import com.brautopilot.app.core.localai.LocalVisionEngine
 import com.brautopilot.app.core.rules.FileRuleStorage
@@ -37,7 +36,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 class BRAutopilotApp : Application() {
@@ -78,7 +76,6 @@ class BRAutopilotApp : Application() {
         private set
     lateinit var localScreenVision: LocalScreenVision
         private set
-    val latestLocalOcr = MutableStateFlow<LocalOcrSnapshot?>(null)
     lateinit var deviceLoadMonitor: DeviceLoadMonitor
         private set
 
