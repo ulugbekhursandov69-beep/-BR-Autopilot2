@@ -111,6 +111,9 @@ dependencies {
     implementation(libs.ktor.server.websockets)
     implementation(libs.okhttp)
 
+    // Bundled on-device Latin OCR; no API key, network request, or Play Services model download.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
