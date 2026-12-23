@@ -123,6 +123,7 @@ class BRAutopilotApp : Application() {
             capture = frameBuffer,
             gestures = gestureExecutor,
             loopController = loopController,
+            safetyGuard = safetyGuard,
             vision = localVisionEngine,
             decisionEngine = LocalDecisionEngine(),
             memory = localExperienceStore,
