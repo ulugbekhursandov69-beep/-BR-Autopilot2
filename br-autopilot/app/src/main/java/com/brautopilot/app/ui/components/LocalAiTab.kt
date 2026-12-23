@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.brautopilot.app.core.localai.LocalModelProfile
 import com.brautopilot.app.core.localai.ModelState
 import com.brautopilot.app.ui.AutopilotUiState
 
@@ -25,6 +26,7 @@ import com.brautopilot.app.ui.AutopilotUiState
 fun LocalAiTab(
     state: AutopilotUiState,
     onPrepareModel: () -> Unit,
+    onSelectModel: (LocalModelProfile) -> Unit,
     onStart: (String) -> Unit,
     onStop: () -> Unit
 ) {
@@ -35,8 +37,20 @@ fun LocalAiTab(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Локальный интеллект · без API и сервера")
-                Text("SmolVLM2-500M · LiteRT-LM · Apache 2.0")
-                Text("Размер загрузки: около 363 МБ. Первый запуск требует интернет; последующий анализ работает офлайн.")
+                Text(model.profile.title)
+                Text("LiteRT-LM · Apache 2.0 · полностью локальный inference")
+                Text(model.profile.description)
+                Text("Загрузка: ${model.profile.sizeBytes / 1_048_576} МБ. Интернет нужен только для первого скачивания.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onSelectModel(LocalModelProfile.QWEN2_VL_2B) },
+                        enabled = model.state != ModelState.DOWNLOADING && model.state != ModelState.VERIFYING
+                    ) { Text("Qwen 2B") }
+                    OutlinedButton(
+                        onClick = { onSelectModel(LocalModelProfile.SMOLVLM2_500M) },
+                        enabled = model.state != ModelState.DOWNLOADING && model.state != ModelState.VERIFYING
+                    ) { Text("Smol 500M") }
+                }
                 Text(model.message)
                 if (model.state == ModelState.DOWNLOADING || model.state == ModelState.VERIFYING) {
                     LinearProgressIndicator(progress = { model.progress }, modifier = Modifier.fillMaxWidth())
