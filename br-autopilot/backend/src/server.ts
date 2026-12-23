@@ -246,10 +246,50 @@ app.post("/api/verify", rateLimit, requireAuth(APP_BACKEND_TOKEN), (req, res) =>
   res.json({ ok: true });
 });
 
-// HTTPS/WSS Device Relay
+// HTTPS/WSS Device Relay with authenticated command dispatch and correlated results.
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: "/ws/device" });
+const wss = new WebSocketServer({
+  server,
+  path: "/ws/device",
+  maxPayload: 12 * 1024 * 1024
+});
 const connectedDevices = new Set<WebSocket>();
+const pendingRelayRequests = new Map<string, {
+  device: WebSocket;
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+}>();
+let lastDeviceStatus: unknown = null;
+
+function dispatchCommandToDevice(command: Record<string, unknown>): Promise<unknown> {
+  const device = Array.from(connectedDevices).find((socket) => socket.readyState === WebSocket.OPEN);
+  if (!device) {
+    return Promise.reject(new Error("Нет подключённого Android-устройства."));
+  }
+
+  const commandId = typeof command.id === "string" && command.id.trim()
+    ? command.id.trim().slice(0, 128)
+    : crypto.randomUUID();
+  const outgoing = { ...command, id: commandId };
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRelayRequests.delete(commandId);
+      reject(new Error("Android-устройство не ответило на команду за 30 секунд."));
+    }, 30_000);
+    timer.unref();
+
+    pendingRelayRequests.set(commandId, { device, resolve, reject, timer });
+    device.send(JSON.stringify(outgoing), (error) => {
+      if (error) {
+        clearTimeout(timer);
+        pendingRelayRequests.delete(commandId);
+        reject(error);
+      }
+    });
+  });
+}
 
 wss.on("connection", (ws, req) => {
   const candidate = extractBearer(req.headers.authorization);
@@ -257,16 +297,83 @@ wss.on("connection", (ws, req) => {
     ws.close(1008, "Unauthorized");
     return;
   }
+
   connectedDevices.add(ws);
-  ws.on("close", () => connectedDevices.delete(ws));
-  ws.on("error", () => connectedDevices.delete(ws));
-  ws.on("message", (raw) => {
-    const text = raw.toString("utf8").slice(0, 65_536);
-    // Keepalive echo or relay acknowledgement
-    if (text === "ping") {
-      ws.send("pong");
+  ws.on("close", () => {
+    connectedDevices.delete(ws);
+    for (const [commandId, pending] of pendingRelayRequests.entries()) {
+      if (pending.device === ws) {
+        clearTimeout(pending.timer);
+        pendingRelayRequests.delete(commandId);
+        pending.reject(new Error("Android-устройство отключилось до ответа."));
+      }
     }
   });
+  ws.on("error", () => connectedDevices.delete(ws));
+  ws.on("message", (raw) => {
+    const text = raw.toString("utf8");
+    if (text === "ping") {
+      if (ws.readyState === WebSocket.OPEN) ws.send("pong");
+      return;
+    }
+
+    let message: Record<string, any>;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      message = parsed as Record<string, any>;
+    } catch {
+      return;
+    }
+
+    if (message.event === "status" && message.status && typeof message.status === "object") {
+      lastDeviceStatus = message.status;
+      return;
+    }
+
+    if (message.event === "result" && message.result && typeof message.result.commandId === "string") {
+      const commandId = message.result.commandId;
+      const pending = pendingRelayRequests.get(commandId);
+      if (pending && pending.device === ws) {
+        clearTimeout(pending.timer);
+        pendingRelayRequests.delete(commandId);
+        pending.resolve(message.result);
+      }
+    }
+  });
+});
+
+app.get("/api/relay/status", rateLimit, requireAuth(RELAY_API_TOKEN), (_req, res) => {
+  res.json({
+    connected: connectedDevices.size > 0,
+    connectedDevices: connectedDevices.size,
+    status: lastDeviceStatus
+  });
+});
+
+app.post("/api/relay/command", rateLimit, requireAuth(RELAY_API_TOKEN), async (req, res) => {
+  const body = req.body as Record<string, unknown> | undefined;
+  const allowedTypes = new Set([
+    "tap", "multi_tap", "swipe", "drag", "hold", "back",
+    "wait", "sequence", "get_screen", "get_status", "emergency_stop"
+  ]);
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      typeof body.type !== "string" || !allowedTypes.has(body.type)) {
+    res.status(400).json({ error: "Некорректная команда: требуется поддерживаемое поле type." });
+    return;
+  }
+
+  const commandId = typeof body.id === "string" && body.id.trim()
+    ? body.id.trim().slice(0, 128)
+    : crypto.randomUUID();
+  try {
+    const result = await dispatchCommandToDevice({ ...body, id: commandId });
+    res.json({ commandId, result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Ошибка relay-команды.";
+    const status = message.includes("Нет подключённого") ? 503 : 504;
+    res.status(status).json({ error: message, commandId });
+  }
 });
 
 server.listen(PORT, () => {
