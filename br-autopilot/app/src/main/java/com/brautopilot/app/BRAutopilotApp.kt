@@ -131,7 +131,8 @@ class BRAutopilotApp : Application() {
             decisionEngine = LocalDecisionEngine(),
             memory = localExperienceStore,
             ocr = localScreenVision,
-            loadMonitor = deviceLoadMonitor
+            loadMonitor = deviceLoadMonitor,
+            ruleRepository = ruleRepository
         )
         networkBridge = NetworkBridgeManager(
             scope = appScope,
