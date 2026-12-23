@@ -294,8 +294,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(lastError = null)
             try {
-                setMessage("Подготовка локальной модели. Первый запуск скачает около 363 МБ.")
+                val profile = app.localModelManager.currentProfile()
+                val minimumRamBytes = when (profile) {
+                    LocalModelProfile.QWEN2_VL_2B -> 4_500L * 1024L * 1024L
+                    LocalModelProfile.SMOLVLM2_500M -> 1_500L * 1024L * 1024L
+                }
+                val beforeDownload = app.deviceLoadMonitor.snapshot()
+                if (beforeDownload.availableRamBytes < minimumRamBytes || beforeDownload.lowMemory) {
+                    throw IllegalStateException(
+                        "Недостаточно свободной RAM для ${profile.title}: доступно ${beforeDownload.availableRamBytes / 1_048_576} МБ, требуется ориентировочно ${minimumRamBytes / 1_048_576} МБ. Освободи память или выбери SmolVLM2-500M."
+                    )
+                }
+                setMessage("Подготовка ${profile.title}. Первый запуск скачает ${profile.sizeBytes / 1_048_576} МБ.")
                 val modelFile = app.localModelManager.ensureModel()
+                val beforeInference = app.deviceLoadMonitor.snapshot()
+                if (beforeInference.availableRamBytes < minimumRamBytes || beforeInference.lowMemory) {
+                    throw IllegalStateException(
+                        "Модель скачана, но запуск отложен: свободной RAM осталось ${beforeInference.availableRamBytes / 1_048_576} МБ. Закрой приложения и повтори запуск."
+                    )
+                }
                 app.localVisionEngine.initialize(modelFile)
                 _uiState.value = _uiState.value.copy(localModelReady = true)
                 app.logger.info("LocalAI", "SmolVLM2-500M загружена, SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
