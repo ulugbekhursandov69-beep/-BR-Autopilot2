@@ -76,6 +76,8 @@ class BRAutopilotApp : Application() {
         private set
     lateinit var localOcrEngine: LocalOcrEngine
         private set
+    lateinit var deviceLoadMonitor: DeviceLoadMonitor
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -119,6 +121,7 @@ class BRAutopilotApp : Application() {
         localVisionEngine = LocalVisionEngine(this)
         localExperienceStore = LocalExperienceStore(this)
         localOcrEngine = LocalOcrEngine()
+        deviceLoadMonitor = DeviceLoadMonitor(this)
         localAgent = LocalAutonomousAgent(
             capture = frameBuffer,
             gestures = gestureExecutor,
@@ -128,7 +131,7 @@ class BRAutopilotApp : Application() {
             decisionEngine = LocalDecisionEngine(),
             memory = localExperienceStore,
             ocr = localOcrEngine,
-            loadMonitor = DeviceLoadMonitor(this)
+            loadMonitor = deviceLoadMonitor
         )
         networkBridge = NetworkBridgeManager(
             scope = appScope,
