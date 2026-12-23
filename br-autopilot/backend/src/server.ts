@@ -128,6 +128,7 @@ function normalizeCommand(
   const input = raw as Record<string, unknown>;
   if (typeof input.type !== "string" || !COMMAND_TYPES.has(input.type as CommandType)) return { error: "Неизвестный тип команды." };
   const type = input.type as CommandType;
+  if (input.riskLevel !== undefined && input.riskLevel !== "normal" && input.riskLevel !== "dangerous") return { error: "Недопустимый riskLevel." };
   if (depth > 0 && type === "sequence") return { error: "Вложенные sequence запрещены." };
   if (!options.allowReadOnly && (type === "get_screen" || type === "get_status")) return { error: "Read-only команда недопустима в этом контексте." };
   if (!options.allowEmergencyStop && type === "emergency_stop") return { error: "Emergency stop недопустим в этом контексте." };
