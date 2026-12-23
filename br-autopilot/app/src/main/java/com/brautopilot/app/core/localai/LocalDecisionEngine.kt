@@ -86,7 +86,7 @@ durationMs, riskLevel:"normal", confirmedByUser:false, note.
 
     companion object {
         const val MIN_CONFIDENCE = 0.70
-        private val RISK_TERMS = Regex("(?i)купить|продать|передать|обмен|донат|плат[её]ж|пополнить|казино|ставк|подтвердить|удалить|сделк|торг|выйти из аккаунта|парол")
+        private val RISK_TERMS = Regex("(?iu)купить|продать|передать|обмен|донат|плат[её]ж|пополнить|казино|ставк|подтвердить|удалить|сделк|торг|выйти из аккаунта|парол")
         private val ALLOWED_COMMANDS = setOf(
             CommandType.TAP, CommandType.SWIPE, CommandType.HOLD,
             CommandType.DRAG, CommandType.BACK, CommandType.WAIT
