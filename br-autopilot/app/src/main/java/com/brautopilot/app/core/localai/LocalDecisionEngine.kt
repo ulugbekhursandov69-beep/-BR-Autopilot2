@@ -63,6 +63,7 @@ durationMs, riskLevel:"normal", confirmedByUser:false, note.
         val observation = root["observation"]?.jsonPrimitive?.contentOrNull.orEmpty().take(600)
         val task = root["task"]?.jsonPrimitive?.contentOrNull.orEmpty().take(300)
         val complete = root["goalComplete"]?.jsonPrimitive?.booleanOrNull ?: false
+        require(!complete || confidence >= MIN_CONFIDENCE) { "Недостаточная уверенность для завершения цели." }
         val commandElement = root["command"]
         val command = if (commandElement == null || commandElement is kotlinx.serialization.json.JsonNull) {
             null
