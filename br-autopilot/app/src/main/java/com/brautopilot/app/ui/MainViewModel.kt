@@ -18,6 +18,7 @@ import com.brautopilot.app.core.diagnostics.DiagnosticItem
 import com.brautopilot.app.core.diagnostics.DiagnosticsEvaluator
 import com.brautopilot.app.core.diagnostics.DiagnosticsInput
 import com.brautopilot.app.core.diagnostics.GestureTestRecord
+import com.brautopilot.app.core.localai.ModelDownloadStatus
 import com.brautopilot.app.core.model.ActionLogEntry
 import com.brautopilot.app.core.model.AgentCommand
 import com.brautopilot.app.core.model.BridgeConnectionState
@@ -85,7 +86,10 @@ data class AutopilotUiState(
     val diagnosticsRunning: Boolean = false,
     val gestureLab: GestureLabState = GestureLabState(),
     val deviceCompat: DeviceCompatInfo? = null,
-    val uiMessage: String? = null
+    val uiMessage: String? = null,
+    val localModelStatus: ModelDownloadStatus = ModelDownloadStatus(),
+    val localModelReady: Boolean = false,
+    val localAgentStatus: LocalAgentStatus = LocalAgentStatus()
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -161,6 +165,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     autonomousStep = m.autonomousStep,
                     status = app.loopController.buildStatusSnapshot()
                 )
+            }
+        }
+        viewModelScope.launch {
+            app.localModelManager.status.collect { status ->
+                _uiState.value = _uiState.value.copy(localModelStatus = status)
+            }
+        }
+        viewModelScope.launch {
+            app.localAgent.status.collect { status ->
+                _uiState.value = _uiState.value.copy(localAgentStatus = status)
             }
         }
         viewModelScope.launch {
@@ -252,30 +266,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.logger.info("MediaProjection", message)
     }
 
-    fun startAutonomousMode(goal: String) {
-        val cfg = app.settingsRepository.current()
-        val token = app.settingsRepository.getBackendToken()
-        val result = app.loopController.startAutonomousLoop(
-            scope = app.appScope,
-            goal = goal,
-            settings = cfg,
-            backendToken = token,
-            aiClient = app.backendAiClient,
-            budgetTracker = app.budgetTracker,
-            ruleRepository = app.ruleRepository
-        )
-        if (result.isSuccess) {
-            setMessage("Автономный режим запущен.")
+    fun downloadAndInitializeLocalModel() {
+        viewModelScope.launch {
             _uiState.value = _uiState.value.copy(lastError = null)
-        } else {
-            val err = result.exceptionOrNull()?.message ?: "Не удалось запустить автономный режим."
-            _uiState.value = _uiState.value.copy(lastError = err, uiMessage = err)
+            try {
+                setMessage("Подготовка локальной модели. Первый запуск скачает около 363 МБ.")
+                val modelFile = app.localModelManager.ensureModel()
+                app.localVisionEngine.initialize(modelFile)
+                _uiState.value = _uiState.value.copy(localModelReady = true)
+                app.logger.info("LocalAI", "SmolVLM2-500M загружена, SHA-256 проверен, LiteRT-LM engine инициализирован (CPU).")
+                setMessage("Локальный ИИ готов. Интернет для дальнейшего анализа не требуется.")
+            } catch (error: Throwable) {
+                val message = error.message ?: error.javaClass.simpleName
+                _uiState.value = _uiState.value.copy(localModelReady = false, lastError = message)
+                app.logger.error("LocalAI", "Не удалось подготовить локальную модель: $message")
+                setMessage("Ошибка локальной модели: $message")
+            }
         }
     }
 
+    fun startLocalAgent(goal: String) {
+        val result = app.localAgent.start(app.appScope, goal)
+        if (result.isSuccess) {
+            _uiState.value = _uiState.value.copy(lastError = null)
+            app.logger.info("LocalAI", "Запущен локальный автономный агент. Цель: $goal")
+            setMessage("Локальный автономный агент запущен.")
+        } else {
+            val message = result.exceptionOrNull()?.message ?: "Не удалось запустить локального агента."
+            _uiState.value = _uiState.value.copy(lastError = message)
+            setMessage(message)
+        }
+    }
+
+    fun stopLocalAgent() {
+        app.localAgent.stop("Остановлено пользователем")
+        setMessage("Локальный агент остановлен.")
+    }
+
+    fun startAutonomousMode(goal: String) = startLocalAgent(goal)
+
     fun stopAutonomousMode() {
+        stopLocalAgent()
         app.loopController.stopAutonomousLoop("Остановлено пользователем с пульта")
-        setMessage("Автономный режим остановлен.")
     }
 
     fun toggleLocalServer() {
