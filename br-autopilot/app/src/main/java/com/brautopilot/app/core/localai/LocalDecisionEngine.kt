@@ -54,7 +54,7 @@ durationMs, riskLevel:"normal", confirmedByUser:false, note.
 Не делай sequence. Не выполняй действие, если уверенность ниже 0.70.
 """.trimIndent()
 
-    fun parse(raw: String): Result<LocalDecision> = runCatching {
+    fun parse(raw: String, ocrText: String = ""): Result<LocalDecision> = runCatching {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         require(start >= 0 && end > start) { "Модель не вернула JSON." }
@@ -70,9 +70,11 @@ durationMs, riskLevel:"normal", confirmedByUser:false, note.
             val decoded = json.decodeFromJsonElement<AgentCommand>(commandElement)
             require(decoded.type in ALLOWED_COMMANDS) { "Команда запрещена локальной политикой." }
             require(confidence >= MIN_CONFIDENCE) { "Низкая уверенность модели: $confidence." }
+            val sensitiveScreen = RISK_TERMS.containsMatchIn(ocrText) ||
+                RISK_TERMS.containsMatchIn(observation) || RISK_TERMS.containsMatchIn(task)
             decoded.copy(
                 id = "",
-                riskLevel = RiskLevel.NORMAL,
+                riskLevel = if (decoded.riskLevel == RiskLevel.DANGEROUS || sensitiveScreen) RiskLevel.DANGEROUS else RiskLevel.NORMAL,
                 confirmedByUser = false,
                 steps = emptyList(),
                 reasoning = observation
@@ -83,6 +85,7 @@ durationMs, riskLevel:"normal", confirmedByUser:false, note.
 
     companion object {
         const val MIN_CONFIDENCE = 0.70
+        private val RISK_TERMS = Regex("(?i)купить|продать|передать|обмен|донат|плат[её]ж|пополнить|казино|ставк|подтвердить|удалить|сделк|торг|выйти из аккаунта|парол")
         private val ALLOWED_COMMANDS = setOf(
             CommandType.TAP, CommandType.SWIPE, CommandType.HOLD,
             CommandType.DRAG, CommandType.BACK, CommandType.WAIT
