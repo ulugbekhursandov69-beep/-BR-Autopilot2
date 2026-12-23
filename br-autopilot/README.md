@@ -64,6 +64,26 @@ br-autopilot/
 5. Нажмите **Захват экрана** и подтвердите системный диалог `MediaProjection` (на Android 15 это требуется для каждой новой сессии захвата).
 6. Для немедленной остановки в любой момент используйте красную кнопку **ЭКСТРЕННЫЙ СТОП** в приложении или кнопку **СТОП** прямо в уведомлении.
 
-## Ограничение текущей среды генерации
+## Проверка сборки и CI
 
-Исходный код, ресурсы, Gradle-конфигурация, тесты и документация созданы полностью. В данной веб-среде отсутствуют JDK, Kotlin, Gradle и Android SDK, поэтому компиляция проекта, запуск `testDebugUnitTest` и сборка `.apk` здесь не выполнялись — их необходимо выполнить локально в Android Studio.
+Проект проверяется в GitHub Actions. Workflow запускает Android unit-тесты и сборки Debug APK, Release APK и AAB, а также TypeScript build и Backend integration tests. Проверяйте актуальный статус, конкретный SHA и опубликованные assets во вкладке Actions/Releases репозитория.
+
+Локальная сборка из каталога `br-autopilot/`:
+
+```bash
+gradle testDebugUnitTest assembleDebug assembleRelease bundleRelease
+```
+
+Backend проверяется отдельно из `br-autopilot/backend/`:
+
+```bash
+npm install
+npm run build
+npm test
+```
+
+Release APK/AAB требуют полного комплекта GitHub Secrets для подписи: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Без них CI собирает неподписанные Release APK/AAB; Debug APK подписывается debug-ключом и предназначен для тестовой установки. Неподписанный AAB нельзя загружать в Google Play.
+
+## Ограничения среды
+
+Сборка в GitHub Actions не заменяет проверку на физическом устройстве или эмуляторе. MediaProjection, AccessibilityService, Android 15/HiOS поведение, фоновые ограничения и реальное управление игрой требуют отдельного runtime-тестирования.
