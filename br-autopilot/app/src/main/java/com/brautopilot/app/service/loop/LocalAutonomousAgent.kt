@@ -255,8 +255,12 @@ class LocalAutonomousAgent(
         _status.value = _status.value.copy(running = false, phase = reason)
     }
 
-    private fun update(phase: String, error: String? = null) {
-        _status.value = _status.value.copy(phase = phase, error = error)
+    private fun update(phase: String, error: String? = null, lastAction: String? = null) {
+        _status.value = _status.value.copy(
+            phase = phase,
+            error = error,
+            lastAction = lastAction ?: _status.value.lastAction
+        )
     }
 
     companion object {
