@@ -188,7 +188,6 @@ class LocalAutonomousAgent(
                         aiDecision = "Локальная SmolVLM2: ${decision.observation}"
                     )
                     step++
-                    val success = result.status == CommandStatus.OK && result.screenChanged != false
                     val outcome = when {
                         result.status == CommandStatus.NEEDS_CONFIRMATION -> "needs_confirmation"
                         result.status == CommandStatus.OK && result.screenChanged == true -> "success:screen_changed"
@@ -216,7 +215,7 @@ class LocalAutonomousAgent(
                         }
                         CommandStatus.OK -> {
                             failures = 0
-                            unchanged = if (result.screenChanged == false) unchanged + 1 else 0
+                            unchanged = if (result.screenChanged == true) 0 else unchanged + 1
                             previousFeedback = "Команда ${command.type.name.lowercase()}: ${result.message}; screenChanged=${result.screenChanged}."
                             update(phase = "Проверка результата")
                             if (unchanged >= MAX_UNCHANGED_ACTIONS) {
