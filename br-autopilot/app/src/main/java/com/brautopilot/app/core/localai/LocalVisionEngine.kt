@@ -56,11 +56,11 @@ class LocalVisionEngine(private val context: Context) {
                 active.createConversation().use { conversation ->
                     val response = conversation.sendMessage(
                         Contents.of(
-                            Content.Text(prompt),
-                            Content.ImageFile(image.absolutePath)
+                            Content.ImageFile(image.absolutePath),
+                            Content.Text(prompt)
                         )
                     )
-                    response.toString()
+                    response.text
                 }
             } finally {
                 image.delete()
