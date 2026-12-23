@@ -207,6 +207,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            app.localScreenVision.latest.collect { rebuildDiagnostics() }
+        }
+        viewModelScope.launch {
             app.frameBuffer.lastError.collect { err ->
                 if (!err.isNullOrBlank()) {
                     _uiState.value = _uiState.value.copy(lastError = err)
@@ -681,6 +684,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else -> modelStatus.message
             }
         )
+        val ocrStatus = app.localScreenVision.latest.value
+        val ocrItem = DiagnosticItem(
+            id = "local_ocr",
+            title = "Локальный OCR",
+            status = when {
+                ocrStatus == null -> DiagStatus.NOT_CHECKED
+                ocrStatus.error != null -> DiagStatus.ERROR
+                else -> DiagStatus.WORKING
+            },
+            detail = when {
+                ocrStatus == null -> "Bundled ML Kit ожидает первый кадр от локального агента."
+                ocrStatus.error != null -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.error}"
+                else -> "Кадр #${ocrStatus.frameId}: ${ocrStatus.blockCount} текстовых блоков; распознавание латиницы/цифр выполнено локально. Для кириллицы используется VLM."
+            }
+        )
         val agentStatus = app.localAgent.status.value
         val agentItem = DiagnosticItem(
             id = "local_agent",
@@ -696,7 +714,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 agentStatus.error ?: "Агент не запущен. Backend для локального режима не требуется."
             }
         )
-        return base + listOf(modelItem, agentItem)
+        return base + listOf(modelItem, ocrItem, agentItem)
     }
 
     private fun checkStorageProbe(): Pair<Boolean, String?> = runCatching {
