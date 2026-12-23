@@ -185,6 +185,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            app.latestLocalOcr.collect { rebuildDiagnostics() }
+        }
+        viewModelScope.launch {
             app.frameBuffer.lastError.collect { err ->
                 if (!err.isNullOrBlank()) {
                     _uiState.value = _uiState.value.copy(lastError = err)
@@ -329,7 +332,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 backendError = backendErr,
                 diagnosticsRunning = false
             )
-            val items = evaluateDiagnostics(storageOk, storageErr)
+            val items = withLocalVisionDiagnostics(evaluateDiagnostics(storageOk, storageErr))
             _uiState.value = _uiState.value.copy(
                 diagnostics = items,
                 diagnosticSummary = items.joinToString("\n") { "• ${it.title}: ${it.status.labelRu}" },
@@ -562,8 +565,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     private fun rebuildDiagnostics() {
-        val items = evaluateDiagnostics(storageOk = true, storageErr = null)
+        val items = withLocalVisionDiagnostics(evaluateDiagnostics(storageOk = true, storageErr = null))
         _uiState.value = _uiState.value.copy(diagnostics = items)
+    }
+
+    private fun withLocalVisionDiagnostics(items: List<DiagnosticItem>): List<DiagnosticItem> {
+        val ocr = app.latestLocalOcr.value
+        val item = when {
+            ocr == null -> DiagnosticItem(
+                id = "local_ocr",
+                title = "Локальное зрение / OCR",
+                status = DiagStatus.NOT_CHECKED,
+                detail = "Bundled ML Kit пока не обработал кадр. Запустите захват экрана."
+            )
+            ocr.error != null -> DiagnosticItem(
+                id = "local_ocr",
+                title = "Локальное зрение / OCR",
+                status = DiagStatus.ERROR,
+                detail = "Ошибка обработки кадра #${ocr.frameId}: ${ocr.error}"
+            )
+            else -> DiagnosticItem(
+                id = "local_ocr",
+                title = "Локальное зрение / OCR",
+                status = DiagStatus.WORKING,
+                detail = "На устройстве обработан кадр #${ocr.frameId}; блоков текста: ${ocr.blockCount}. Bundled ML Kit Latin model, без API/сети. Кириллица/русский текст этой моделью не поддерживаются."
+            )
+        }
+        return items + item
     }
 
     private fun evaluateDiagnostics(storageOk: Boolean, storageErr: String?): List<DiagnosticItem> {
