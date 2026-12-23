@@ -5,6 +5,7 @@ import com.brautopilot.app.core.localai.LocalDecisionEngine
 import com.brautopilot.app.core.localai.LocalExperienceStore
 import com.brautopilot.app.core.localai.LocalOcrEngine
 import com.brautopilot.app.core.localai.LocalVisionEngine
+import com.brautopilot.app.core.security.SafetyGuard
 import com.brautopilot.app.core.model.CommandStatus
 import com.brautopilot.app.service.accessibility.GestureExecutor
 import com.brautopilot.app.service.capture.ScreenCaptureProvider
@@ -43,6 +44,7 @@ class LocalAutonomousAgent(
     private val capture: ScreenCaptureProvider,
     private val gestures: GestureExecutor,
     private val loopController: AutonomousLoopController,
+    private val safetyGuard: SafetyGuard,
     private val vision: LocalVisionEngine,
     private val decisionEngine: LocalDecisionEngine,
     private val memory: LocalExperienceStore,
@@ -67,6 +69,8 @@ class LocalAutonomousAgent(
         }
         if (!active.compareAndSet(false, true)) return Result.failure(IllegalStateException("Локальный агент уже работает."))
 
+        val previousDangerousConfirmation = safetyGuard.getConfig().requireConfirmationForDangerous
+        safetyGuard.updateConfig(requireConfirmationForDangerous = true)
         _status.value = LocalAgentStatus(running = true, phase = "Подготовка", goal = cleanGoal)
         job = scope.launch {
             val startedAt = System.currentTimeMillis()
@@ -230,6 +234,7 @@ class LocalAutonomousAgent(
                 update(phase = "Ошибка локального агента", error = error.message ?: error.javaClass.simpleName)
             } finally {
                 active.set(false)
+                safetyGuard.updateConfig(requireConfirmationForDangerous = previousDangerousConfirmation)
                 _status.value = _status.value.copy(running = false)
             }
         }
