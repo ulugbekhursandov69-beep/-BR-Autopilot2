@@ -18,6 +18,7 @@ import com.brautopilot.app.core.diagnostics.DiagnosticItem
 import com.brautopilot.app.core.diagnostics.DiagnosticsEvaluator
 import com.brautopilot.app.core.diagnostics.DiagnosticsInput
 import com.brautopilot.app.core.diagnostics.GestureTestRecord
+import com.brautopilot.app.core.localai.LocalModelProfile
 import com.brautopilot.app.core.localai.ModelDownloadStatus
 import com.brautopilot.app.core.model.ActionLogEntry
 import com.brautopilot.app.core.model.AgentCommand
@@ -265,6 +266,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logCaptureInfo(message: String) {
         app.logger.info("MediaProjection", message)
+    }
+
+    fun selectLocalModel(profile: LocalModelProfile) {
+        viewModelScope.launch {
+            app.localAgent.stop("Переключение модели")
+            if (app.localVisionEngine.isReady()) {
+                runCatching { app.localVisionEngine.close() }
+            }
+            val selected = app.localModelManager.selectProfile(profile)
+            if (selected.isSuccess) {
+                _uiState.value = _uiState.value.copy(localModelReady = false)
+                setMessage("Выбрана модель: ${profile.title}. Нажми «Скачать и запустить».")
+            } else {
+                setMessage(selected.exceptionOrNull()?.message ?: "Не удалось выбрать модель.")
+            }
+        }
     }
 
     fun downloadAndInitializeLocalModel() {
