@@ -23,7 +23,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 4
-        versionName = "2.1.0"
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -61,10 +61,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -89,6 +85,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -105,14 +107,15 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Override LiteRT-LM 0.20.1 transitive Guava vulnerable version (CVE-2026-102554).
+    implementation("com.google.guava:guava:33.7.2-android")
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
     implementation(libs.ktor.server.websockets)
     implementation(libs.okhttp)
-
-    // Bundled on-device Latin OCR; no API key, network request, or Play Services model download.
-    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

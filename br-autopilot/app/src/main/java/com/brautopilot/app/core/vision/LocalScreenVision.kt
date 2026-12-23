@@ -12,11 +12,8 @@ import java.io.Closeable
 import kotlin.coroutines.resume
 
 /**
- * Fully on-device OCR. ML Kit's Latin recognizer is bundled in the APK and does not
- * require Google Play services, a network connection, or an API key.
- *
- * Scope is deliberately explicit: this recognizer is for Latin text and digits;
- * it is NOT a Cyrillic/Russian OCR model and must not be presented as one.
+ * Bundled, on-device Latin OCR for digits and Latin labels. This is not a Cyrillic OCR model.
+ * A single-frame cache lets the diagnostics collector and local agent share one OCR pass.
  */
 data class LocalOcrSnapshot(
     val frameId: Long = 0L,
@@ -31,48 +28,56 @@ data class LocalOcrSnapshot(
 class LocalScreenVision : Closeable {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val mutex = Mutex()
+    private var cached: LocalOcrSnapshot? = null
 
     suspend fun recognize(frame: ScreenFrame): LocalOcrSnapshot = mutex.withLock {
+        cached?.takeIf { it.frameId == frame.frameId }?.let { return@withLock it }
         val bitmap = BitmapFactory.decodeByteArray(frame.jpegBytes, 0, frame.jpegBytes.size)
-            ?: return@withLock LocalOcrSnapshot(
+        val snapshot = if (bitmap == null) {
+            LocalOcrSnapshot(
                 frameId = frame.frameId,
                 processedAtMs = System.currentTimeMillis(),
                 error = "Не удалось декодировать JPEG кадра."
             )
-        try {
-            val image = InputImage.fromBitmap(bitmap, 0)
-            suspendCancellableCoroutine { continuation ->
-                recognizer.process(image)
-                    .addOnSuccessListener { result ->
-                        if (continuation.isActive) {
-                            continuation.resume(
-                                LocalOcrSnapshot(
-                                    frameId = frame.frameId,
-                                    processedAtMs = System.currentTimeMillis(),
-                                    text = result.text,
-                                    blockCount = result.textBlocks.size
+        } else {
+            try {
+                val image = InputImage.fromBitmap(bitmap, 0)
+                suspendCancellableCoroutine { continuation ->
+                    recognizer.process(image)
+                        .addOnSuccessListener { result ->
+                            if (continuation.isActive) {
+                                continuation.resume(
+                                    LocalOcrSnapshot(
+                                        frameId = frame.frameId,
+                                        processedAtMs = System.currentTimeMillis(),
+                                        text = result.text,
+                                        blockCount = result.textBlocks.size
+                                    )
                                 )
-                            )
+                            }
                         }
-                    }
-                    .addOnFailureListener { error ->
-                        if (continuation.isActive) {
-                            continuation.resume(
-                                LocalOcrSnapshot(
-                                    frameId = frame.frameId,
-                                    processedAtMs = System.currentTimeMillis(),
-                                    error = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                        .addOnFailureListener { error ->
+                            if (continuation.isActive) {
+                                continuation.resume(
+                                    LocalOcrSnapshot(
+                                        frameId = frame.frameId,
+                                        processedAtMs = System.currentTimeMillis(),
+                                        error = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+                                    )
                                 )
-                            )
+                            }
                         }
-                    }
+                }
+            } finally {
+                bitmap.recycle()
             }
-        } finally {
-            bitmap.recycle()
         }
+        cached = snapshot
+        snapshot
     }
 
     override fun close() {
         recognizer.close()
+        cached = null
     }
 }

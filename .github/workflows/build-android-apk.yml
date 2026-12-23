@@ -1,4 +1,4 @@
-name: Build BR AUTOPILOT ULTIMATE (APK + AAB)
+name: Build BR AUTOPILOT ULTIMATE v3.0.0 (APK + AAB)
 
 concurrency:
   group: br-autopilot-${{ github.ref }}
@@ -75,10 +75,10 @@ jobs:
           echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: Prepare optional release keystore
         env:
@@ -138,7 +138,7 @@ jobs:
       - name: Upload APK and AAB as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BR-AUTOPILOT-ULTIMATE-v2.1.0
+          name: BR-AUTOPILOT-ULTIMATE-v3.0.0
           path: |
             BR-Autopilot-Ultimate-debug.apk
             ${{ env.RELEASE_APK_NAME }}
@@ -152,11 +152,11 @@ jobs:
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
+          tag_name: v3.0.0
           target_commitish: ${{ github.sha }}
-          name: BR AUTOPILOT ULTIMATE v2.1.0
+          name: BR AUTOPILOT ULTIMATE v3.0.0
           body: |
-            BR AUTOPILOT ULTIMATE v2.1.0 — Created by Улугбек Хурсандов (© 2026 SALAM_BRAT GAMES).
+            BR AUTOPILOT ULTIMATE v3.0.0 — Created by Улугбек Хурсандов (© 2026 SALAM_BRAT GAMES).
             Платформа: Android 10–15 (профиль TECNO Spark 40 Pro / HiOS).
             Unit-тесты `testDebugUnitTest` пройдены успешно.
             Подпись release APK/AAB: `${{ env.RELEASE_SIGNED == 'true' && 'подписаны keystore из GitHub Secrets' || 'НЕ подписаны; debug APK подписан debug-ключом' }}`.
@@ -170,17 +170,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ steps.publish_release.outcome }}" = "success" ]; then
-            BASE_URL="https://github.com/${{ github.repository }}/releases/download/v2.1.0"
+            BASE_URL="https://github.com/${{ github.repository }}/releases/download/v3.0.0"
             APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-debug.apk"
             RELEASE_APK_URL="${BASE_URL}/${RELEASE_APK_NAME}"
             AAB_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.aab"
-            echo "### BR AUTOPILOT ULTIMATE v2.1.0 — GitHub Release опубликован" >> "$GITHUB_STEP_SUMMARY"
+            echo "### BR AUTOPILOT ULTIMATE v3.0.0 — GitHub Release опубликован" >> "$GITHUB_STEP_SUMMARY"
             echo "- Debug APK: [$APK_URL]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
             echo "- Release APK: [$RELEASE_APK_URL]($RELEASE_APK_URL)" >> "$GITHUB_STEP_SUMMARY"
             echo "- AAB: [$AAB_URL]($AAB_URL)" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### BR AUTOPILOT ULTIMATE v2.1.0 — сборка готова, GitHub Release заблокирован правами" >> "$GITHUB_STEP_SUMMARY"
-            echo "- APK и AAB загружены как Actions artifact: BR-AUTOPILOT-ULTIMATE-v2.1.0" >> "$GITHUB_STEP_SUMMARY"
+            echo "### BR AUTOPILOT ULTIMATE v3.0.0 — сборка готова, GitHub Release заблокирован правами" >> "$GITHUB_STEP_SUMMARY"
+            echo "- APK и AAB загружены как Actions artifact: BR-AUTOPILOT-ULTIMATE-v3.0.0" >> "$GITHUB_STEP_SUMMARY"
             echo "- Разрешите GITHUB_TOKEN запись Contents в Settings → Actions → General → Workflow permissions, затем повторите запуск." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "- Подпись Release APK/AAB: ${RELEASE_SIGNED}" >> "$GITHUB_STEP_SUMMARY"
