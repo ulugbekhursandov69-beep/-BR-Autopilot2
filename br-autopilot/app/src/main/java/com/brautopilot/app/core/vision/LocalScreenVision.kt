@@ -29,7 +29,8 @@ data class LocalOcrSnapshot(
 }
 
 class LocalScreenVision : Closeable {
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val latinRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val cyrillicRecognizer = TextRecognition.getClient(CyrillicTextRecognizerOptions.Builder().build())
     private val mutex = Mutex()
     private var cached: LocalOcrSnapshot? = null
     private val _latest = MutableStateFlow<LocalOcrSnapshot?>(null)
@@ -47,31 +48,24 @@ class LocalScreenVision : Closeable {
         } else {
             try {
                 val image = InputImage.fromBitmap(bitmap, 0)
-                suspendCancellableCoroutine { continuation ->
-                    recognizer.process(image)
-                        .addOnSuccessListener { result ->
-                            if (continuation.isActive) {
-                                continuation.resume(
-                                    LocalOcrSnapshot(
-                                        frameId = frame.frameId,
-                                        processedAtMs = System.currentTimeMillis(),
-                                        text = result.text,
-                                        blockCount = result.textBlocks.size
-                                    )
-                                )
-                            }
-                        }
-                        .addOnFailureListener { error ->
-                            if (continuation.isActive) {
-                                continuation.resume(
-                                    LocalOcrSnapshot(
-                                        frameId = frame.frameId,
-                                        processedAtMs = System.currentTimeMillis(),
-                                        error = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
-                                    )
-                                )
-                            }
-                        }
+                val latin = runCatching { recognizeWith(latinRecognizer, image) }
+                val cyrillic = runCatching { recognizeWith(cyrillicRecognizer, image) }
+                val successful = listOfNotNull(latin.getOrNull(), cyrillic.getOrNull())
+                if (successful.isEmpty()) {
+                    val error = latin.exceptionOrNull() ?: cyrillic.exceptionOrNull()
+                    LocalOcrSnapshot(
+                        frameId = frame.frameId,
+                        processedAtMs = System.currentTimeMillis(),
+                        error = "${error?.javaClass?.simpleName}: ${error?.message.orEmpty()}"
+                    )
+                } else {
+                    val combinedText = successful.map { it.text.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\\n")
+                    LocalOcrSnapshot(
+                        frameId = frame.frameId,
+                        processedAtMs = System.currentTimeMillis(),
+                        text = combinedText,
+                        blockCount = successful.sumOf { it.textBlocks.size }
+                    )
                 }
             } finally {
                 bitmap.recycle()
@@ -82,8 +76,21 @@ class LocalScreenVision : Closeable {
         snapshot
     }
 
+
+    private suspend fun recognizeWith(recognizer: TextRecognizer, image: InputImage): Text =
+        suspendCancellableCoroutine { continuation ->
+            recognizer.process(image)
+                .addOnSuccessListener { result ->
+                    if (continuation.isActive) continuation.resume(result)
+                }
+                .addOnFailureListener { error ->
+                    if (continuation.isActive) continuation.resumeWith(Result.failure(error))
+                }
+        }
+
     override fun close() {
-        recognizer.close()
+        latinRecognizer.close()
+        cyrillicRecognizer.close()
         cached = null
         _latest.value = null
     }
