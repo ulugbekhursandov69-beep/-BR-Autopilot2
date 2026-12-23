@@ -161,10 +161,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             app.loopController.metrics.collect { m ->
+                val local = app.localAgent.status.value
                 _uiState.value = _uiState.value.copy(
-                    autonomousRunning = m.autonomousRunning,
-                    autonomousGoal = m.autonomousGoal,
-                    autonomousStep = m.autonomousStep,
+                    autonomousRunning = local.running || m.autonomousRunning,
+                    autonomousGoal = if (local.running) local.goal else m.autonomousGoal,
+                    autonomousStep = if (local.running) local.step else m.autonomousStep,
                     status = app.loopController.buildStatusSnapshot()
                 )
             }
