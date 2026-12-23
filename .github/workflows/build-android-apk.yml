@@ -131,8 +131,21 @@ jobs:
           ls -lh ../BR-Autopilot-Ultimate-debug.apk "../$RELEASE_APK_NAME" ../BR-Autopilot-Ultimate-release.aab
           sha256sum ../BR-Autopilot-Ultimate-debug.apk "../$RELEASE_APK_NAME" ../BR-Autopilot-Ultimate-release.aab
 
+      - name: Upload APK and AAB as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BR-AUTOPILOT-ULTIMATE-v2.0.0
+          path: |
+            BR-Autopilot-Ultimate-debug.apk
+            ${{ env.RELEASE_APK_NAME }}
+            BR-Autopilot-Ultimate-release.aab
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Publish GitHub Release artifacts
+        id: publish_release
         if: github.event_name != 'pull_request'
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v2.0.0
@@ -148,22 +161,22 @@ jobs:
             ${{ env.RELEASE_APK_NAME }}
             BR-Autopilot-Ultimate-release.aab
 
-      - name: Write direct download links to summary
+      - name: Write build result to summary
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          BASE_URL="https://github.com/${{ github.repository }}/releases/download/v2.0.0"
-          APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-debug.apk"
-          RELEASE_APK_URL="${BASE_URL}/${RELEASE_APK_NAME}"
-          AAB_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.aab"
-          APK_SIZE="$(stat -c%s BR-Autopilot-Ultimate-debug.apk)"
-          RELEASE_APK_SIZE="$(stat -c%s "$RELEASE_APK_NAME")"
-          AAB_SIZE="$(stat -c%s BR-Autopilot-Ultimate-release.aab)"
-          APK_SHA="$(sha256sum BR-Autopilot-Ultimate-debug.apk | awk '{print $1}')"
-          RELEASE_APK_SHA="$(sha256sum "$RELEASE_APK_NAME" | awk '{print $1}')"
-          AAB_SHA="$(sha256sum BR-Autopilot-Ultimate-release.aab | awk '{print $1}')"
-          echo "### BR AUTOPILOT ULTIMATE v2.0.0 готов" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Прямая ссылка на \`.apk\`: [$APK_URL]($APK_URL) (${APK_SIZE} байт, SHA-256: \`${APK_SHA}\`)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Release APK: [$RELEASE_APK_URL]($RELEASE_APK_URL) (${RELEASE_APK_SIZE} bytes, SHA-256: ${RELEASE_APK_SHA})" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Прямая ссылка на \`.aab\`: [$AAB_URL]($AAB_URL) (${AAB_SIZE} байт, SHA-256: \`${AAB_SHA}\`)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Подпись release: \`${RELEASE_SIGNED}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.publish_release.outcome }}" = "success" ]; then
+            BASE_URL="https://github.com/${{ github.repository }}/releases/download/v2.0.0"
+            APK_URL="${BASE_URL}/BR-Autopilot-Ultimate-debug.apk"
+            RELEASE_APK_URL="${BASE_URL}/${RELEASE_APK_NAME}"
+            AAB_URL="${BASE_URL}/BR-Autopilot-Ultimate-release.aab"
+            echo "### BR AUTOPILOT ULTIMATE v2.0.0 — GitHub Release опубликован" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Debug APK: [$APK_URL]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Release APK: [$RELEASE_APK_URL]($RELEASE_APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- AAB: [$AAB_URL]($AAB_URL)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### BR AUTOPILOT ULTIMATE v2.0.0 — сборка готова, GitHub Release заблокирован правами" >> "$GITHUB_STEP_SUMMARY"
+            echo "- APK и AAB загружены как Actions artifact: BR-AUTOPILOT-ULTIMATE-v2.0.0" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Разрешите GITHUB_TOKEN запись Contents в Settings → Actions → General → Workflow permissions, затем повторите запуск." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "- Подпись Release APK/AAB: ${RELEASE_SIGNED}" >> "$GITHUB_STEP_SUMMARY"
