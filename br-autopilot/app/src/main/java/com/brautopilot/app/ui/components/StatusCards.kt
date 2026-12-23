@@ -271,8 +271,10 @@ fun OverviewTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
+                        val usedCostText = "%.4f".format(state.budgetUsage.estimatedCostUsd)
+                        val capCostText = "%.2f".format(state.settings.maxDailyCostUsd)
                         Text(
-                            text = "API сегодня: ${state.budgetUsage.requestsUsed}/${state.settings.maxDailyRequests} • $${"%.4f".format(state.budgetUsage.estimatedCostUsd)} / $${"%.2f".format(state.settings.maxDailyCostUsd)}",
+                            text = "API сегодня: ${state.budgetUsage.requestsUsed}/${state.settings.maxDailyRequests} • ${'$'}$usedCostText / ${'$'}$capCostText",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )

@@ -81,7 +81,6 @@ class BackendAiClient(
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
-        explicitNulls = false
     }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 

@@ -73,7 +73,7 @@ class ApiBudgetTracker(
         if (u.estimatedCostUsd + nextEstimatedUsd > maxDailyCostUsd) {
             val formattedUsed = "%.4f".format(u.estimatedCostUsd)
             val formattedCap = "%.2f".format(maxDailyCostUsd)
-            return BudgetDecision.Blocked("Достигнут дневной лимит бюджета ИИ ($$formattedUsed / $$formattedCap).")
+            return BudgetDecision.Blocked("Достигнут дневной лимит бюджета ИИ (${'$'}$formattedUsed / ${'$'}$formattedCap).")
         }
         return BudgetDecision.Allow
     }

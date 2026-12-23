@@ -150,8 +150,9 @@ fun SettingsTab(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Лимиты API и бюджет", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                val usedCostText = "%.4f".format(state.budgetUsage.estimatedCostUsd)
                 Text(
-                    "Сегодня использовано: ${state.budgetUsage.requestsUsed} запр. • $${"%.4f".format(state.budgetUsage.estimatedCostUsd)}",
+                    "Сегодня использовано: ${state.budgetUsage.requestsUsed} запр. • ${'$'}$usedCostText",
                     style = MaterialTheme.typography.bodySmall,
                     color = AccentCyan
                 )

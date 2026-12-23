@@ -79,7 +79,13 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug assembleRelease bundleRelease
+          LOG_FILE="$RUNNER_TEMP/gradle-build.log"
+          if ! gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug assembleRelease bundleRelease 2>&1 | tee "$LOG_FILE"; then
+            grep -E '^e: |FAILURE:|BUILD FAILED|What went wrong|AssertionError|FAILED$' "$LOG_FILE" | head -n 15 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
           DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
           AAB_PATH="app/build/outputs/bundle/release/app-release.aab"

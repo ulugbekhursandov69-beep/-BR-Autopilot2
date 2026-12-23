@@ -424,7 +424,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             backendReachable = null,
             backendOpenaiConfigured = null
         )
-        app.logger.info("Settings", "Настройки сохранены (модель=${clean.modelName}, лимит=${clean.maxDailyRequests} запр./$${clean.maxDailyCostUsd}).")
+        app.logger.info("Settings", "Настройки сохранены (модель=${clean.modelName}, лимит=${clean.maxDailyRequests} запр./${'$'}${clean.maxDailyCostUsd}).")
         setMessage("Настройки сохранены.")
         rebuildDiagnostics()
     }
