@@ -45,7 +45,7 @@ enum class LocalModelProfile(
 enum class ModelState { MISSING, DOWNLOADING, VERIFYING, READY, FAILED }
 
 data class ModelDownloadStatus(
-    val profile: LocalModelProfile = LocalModelProfile.SMOLVLM2_500M,
+    val profile: LocalModelProfile = LocalModelProfile.QWEN2_VL_2B,
     val state: ModelState = ModelState.MISSING,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = profile.sizeBytes,
@@ -56,7 +56,7 @@ data class ModelDownloadStatus(
 }
 
 class LocalModelManager(private val filesDir: File) {
-    @Volatile private var selectedProfile: LocalModelProfile = LocalModelProfile.SMOLVLM2_500M
+    @Volatile private var selectedProfile: LocalModelProfile = LocalModelProfile.QWEN2_VL_2B
     private fun modelFile(profile: LocalModelProfile) = File(File(filesDir, "models"), profile.fileName)
     private fun partialFile(profile: LocalModelProfile) = File(File(filesDir, "models"), "${profile.fileName}.part")
 
