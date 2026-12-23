@@ -35,6 +35,7 @@ import com.brautopilot.app.util.TimeProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 
 class BRAutopilotApp : Application() {
@@ -64,6 +65,16 @@ class BRAutopilotApp : Application() {
     lateinit var loopController: AutonomousLoopController
         private set
     lateinit var networkBridge: NetworkBridgeManager
+        private set
+    lateinit var localModelManager: LocalModelManager
+        private set
+    lateinit var localVisionEngine: LocalVisionEngine
+        private set
+    lateinit var localAgent: LocalAutonomousAgent
+        private set
+    lateinit var localExperienceStore: LocalExperienceStore
+        private set
+    lateinit var localOcrEngine: LocalOcrEngine
         private set
 
     override fun onCreate() {
@@ -104,7 +115,21 @@ class BRAutopilotApp : Application() {
             progressStorage = FileLoopProgressStorage(File(filesDir, "loop_progress.json"))
         )
         loopController.setAiBackendConfigured(settingsRepository.current().backendUrl.isNotBlank())
-        localModelManager = LocalModelManager(filesDir)\n        localVisionEngine = LocalVisionEngine(this)\n        localExperienceStore = LocalExperienceStore(this)\n        localOcrEngine = LocalOcrEngine()\n        localAgent = LocalAutonomousAgent(\n            capture = frameBuffer,\n            gestures = gestureExecutor,\n            loopController = loopController,\n            vision = localVisionEngine,\n            decisionEngine = LocalDecisionEngine(),\n            memory = localExperienceStore,\n            ocr = localOcrEngine,\n            loadMonitor = DeviceLoadMonitor(this)\n        )\n        networkBridge = NetworkBridgeManager(
+        localModelManager = LocalModelManager(filesDir)
+        localVisionEngine = LocalVisionEngine(this)
+        localExperienceStore = LocalExperienceStore(this)
+        localOcrEngine = LocalOcrEngine()
+        localAgent = LocalAutonomousAgent(
+            capture = frameBuffer,
+            gestures = gestureExecutor,
+            loopController = loopController,
+            vision = localVisionEngine,
+            decisionEngine = LocalDecisionEngine(),
+            memory = localExperienceStore,
+            ocr = localOcrEngine,
+            loadMonitor = DeviceLoadMonitor(this)
+        )
+        networkBridge = NetworkBridgeManager(
             scope = appScope,
             loopController = loopController,
             tokenManager = tokenManager,
@@ -149,7 +174,10 @@ class BRAutopilotApp : Application() {
     }
 
     override fun onTerminate() {
-        localAgent.stop("Завершение приложения")\n        loopController.stopAutonomousLoop("Завершение приложения")\n        runCatching { localOcrEngine.close() }\n        runCatching { localVisionEngine.close() }
+        localAgent.stop("Завершение приложения")
+        loopController.stopAutonomousLoop("Завершение приложения")
+        runCatching { localOcrEngine.close() }
+        appScope.launch { runCatching { localVisionEngine.close() } }
         networkBridge.shutdownAll()
         super.onTerminate()
     }
