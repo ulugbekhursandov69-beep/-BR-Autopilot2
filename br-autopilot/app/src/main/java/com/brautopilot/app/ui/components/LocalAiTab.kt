@@ -89,7 +89,8 @@ fun LocalAiTab(
                 Text("Последнее действие: ${agent.lastAction.ifBlank { "—" }}")
                 Text("Результат: ${agent.lastResult.ifBlank { "—" }}")
                 Text("Последний анализ: ${agent.lastInferenceMs} мс · среднее: ${agent.averageInferenceMs} мс")
-                Text("Свободная RAM: ${agent.availableRamMb} МБ · thermal status: ${agent.thermalStatus}")
+                Text("RAM: процесс ${agent.processRamMb} МБ · свободно ${agent.availableRamMb} МБ")
+                Text("CPU процесса: ${agent.cpuUsagePercent.toInt()}% · thermal status: ${agent.thermalStatus} (без градусов)")
                 Text("Опыт: ${agent.successfulExperiences}/${agent.experiences} успешных")
                 agent.error?.let { Text("Ошибка: $it") }
             }
