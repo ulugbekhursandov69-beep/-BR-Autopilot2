@@ -194,7 +194,7 @@ class LocalAutonomousAgent(
                     val result = loopController.executeCommand(
                         command.copy(reasoning = decision.observation),
                         sourceFrameId = frame.frameId,
-                        aiDecision = "Локальная SmolVLM2: ${decision.observation}"
+                        aiDecision = "Локальная VLM: ${decision.observation}"
                     )
                     step++
                     val outcome = when {
