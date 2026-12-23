@@ -1,5 +1,9 @@
 name: Build BR AUTOPILOT ULTIMATE (APK + AAB)
 
+concurrency:
+  group: br-autopilot-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches: [ main, master ]
