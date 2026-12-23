@@ -109,7 +109,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("com.google.mlkit:text-recognition-cyrillic:16.0.1")
+    implementation("com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.9.0")
     // Override LiteRT-LM 0.20.1 transitive Guava vulnerable version (CVE-2026-102554).
     implementation("com.google.guava:guava:33.7.2-android")
 
